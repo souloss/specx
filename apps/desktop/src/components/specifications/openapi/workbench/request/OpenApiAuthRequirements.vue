@@ -90,7 +90,7 @@ function label(field: keyof OpenApiAuthInput): string {
             <small v-else>{{ t("specification.openapiAuth.environmentHint", { names: authVariableNames(name, field, scheme).slice(0, 2).join(" / ") }) }}</small>
           </div>
           <div v-if="scheme.type === 'oauth2' || scheme.type === 'openIdConnect'" class="openapi-auth-oauth-actions">
-            <span v-if="tokenSchemes.includes(name)" class="text-xs text-emerald-600">{{ t("specification.openapiOAuthTokenReady") }}</span>
+            <span v-if="tokenSchemes.includes(name)" class="text-xs text-success">{{ t("specification.openapiOAuthTokenReady") }}</span>
             <button type="button" class="debug-add-button" :disabled="disabled" @click="emit('authorize', name)">{{ t("specification.openapiAuth.openOAuth") }}</button>
           </div>
           <p v-if="scheme.in === 'cookie'" class="openapi-auth-help">{{ t("specification.openapiAuth.cookieLimit") }}</p>

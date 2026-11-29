@@ -1,7 +1,7 @@
 import { uuid } from "./common/utils";
 import { i18n, translate } from "@/i18n";
 import type { WorkspaceResponse } from "../types/api";
-import type { Group, PanelTab, Service } from "../types/domain";
+import { isSpecificationKind, type Group, type PanelTab, type Service } from "../types/domain";
 
 export const UNGROUPED_GROUP_ID = "__specx_ungrouped__";
 
@@ -47,7 +47,7 @@ export function loadPanelSession(workspaceId: string, services: Service[], specs
     const value = localStorage.getItem(`specx-panel-session-v1:${workspaceId}`);
     if (value) {
       const saved = JSON.parse(value) as { tabs?: PanelTab[]; activeTabId?: string };
-      const tabs = (saved.tabs ?? []).filter((tab) => services.some((service) => service.id === tab.serviceId) && (tab.kind !== "specification" || specs.some((spec) => spec.id === tab.specificationId)));
+      const tabs = (saved.tabs ?? []).filter((tab) => services.some((service) => service.id === tab.serviceId) && (tab.kind !== "specification" || specs.some((spec) => spec.id === tab.specificationId)) && (tab.kind !== "provider" || isSpecificationKind(tab.providerKind)));
       if (Array.isArray(saved.tabs)) {
         const activeTabId = tabs.some((tab) => tab.id === saved.activeTabId) ? saved.activeTabId! : (tabs[0]?.id ?? "");
         return { tabs, activeTabId };

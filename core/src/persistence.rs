@@ -11,7 +11,7 @@ use crate::{
     Workspace, WorkspaceContext, normalize_repository_url,
 };
 
-pub const LATEST_SCHEMA_VERSION: i64 = 25;
+pub const LATEST_SCHEMA_VERSION: i64 = 26;
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, backup::Backup, params};
 use sha2::{Digest, Sha256};
@@ -81,6 +81,37 @@ pub struct SpecificationRevision {
     pub content_hash: String,
     pub created_by: String,
     pub created_at: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct DbmlSyncAttempt {
+    pub binding: SpecificationCodeBinding,
+    pub started_at: String,
+    pub finished_at: String,
+    pub trigger: String,
+    pub result: String,
+    pub snapshot: Option<RepositorySnapshot>,
+    pub revision: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DbmlSyncRecord {
+    pub started_at: String,
+    pub finished_at: String,
+    pub trigger: String,
+    pub result: String,
+    pub snapshot: Option<RepositorySnapshot>,
+    pub path: String,
+    pub ref_kind: String,
+    pub ref_name: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct DbmlBindingTransition {
+    pub expected: Option<SpecificationCodeBinding>,
+    pub next: Option<SpecificationCodeBinding>,
+    pub attempt: Option<DbmlSyncAttempt>,
+    pub schedule: Option<RepositorySyncSchedule>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -738,6 +769,22 @@ impl SqliteStore {
             .or_else(|error| if error.to_string().contains("duplicate column name") { Ok(0) } else { Err(error) })?;
         transaction
             .execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (25, datetime('now'))", [])?;
+        transaction.execute_batch(
+            "CREATE TABLE IF NOT EXISTS dbml_sync_attempts (
+    specification_id TEXT NOT NULL REFERENCES specifications(id) ON DELETE CASCADE,
+    tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+    binding_id TEXT NOT NULL, binding_updated_at TEXT NOT NULL,
+    started_at TEXT NOT NULL, finished_at TEXT NOT NULL,
+    trigger TEXT NOT NULL, result TEXT NOT NULL, snapshot TEXT,
+    path TEXT NOT NULL, ref_kind TEXT NOT NULL, ref_name TEXT NOT NULL, revision INTEGER,
+    PRIMARY KEY (specification_id, started_at)
+);
+CREATE INDEX IF NOT EXISTS dbml_sync_attempts_binding
+    ON dbml_sync_attempts(specification_id, binding_id, binding_updated_at, started_at);
+CREATE INDEX IF NOT EXISTS dbml_sync_attempts_revision ON dbml_sync_attempts(specification_id, revision);",
+        )?;
+        transaction
+            .execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (26, datetime('now'))", [])?;
         transaction.commit().map_err(PersistenceError::from)?;
         Ok(())
     }
@@ -2090,6 +2137,18 @@ impl SqliteStore {
         audit: Option<&AuditEvent>,
         snapshot: Option<&RepositorySnapshot>,
     ) -> Result<bool, PersistenceError> {
+        self.update_specification_with_dbml_transition(context, expected, updated, audit, snapshot, None)
+    }
+
+    pub fn update_specification_with_dbml_transition(
+        &self,
+        context: &WorkspaceContext,
+        expected: &Specification,
+        updated: &Specification,
+        audit: Option<&AuditEvent>,
+        snapshot: Option<&RepositorySnapshot>,
+        dbml: Option<&DbmlBindingTransition>,
+    ) -> Result<bool, PersistenceError> {
         if expected.id != updated.id
             || expected.tenant_id != context.tenant_id
             || expected.workspace_id != context.workspace_id
@@ -2137,6 +2196,12 @@ impl SqliteStore {
             return Ok(false);
         }
 
+        if let Some(dbml) = dbml
+            && !apply_dbml_binding_transition(&transaction, context, &expected.id, dbml)?
+        {
+            return Ok(false);
+        }
+
         if content_changed {
             transaction.execute(
                 "INSERT INTO specification_revisions(specification_id, tenant_id, workspace_id, version, content, content_hash, created_by, created_at)
@@ -2167,6 +2232,124 @@ impl SqliteStore {
         }
         transaction.commit().map_err(PersistenceError::from)?;
         Ok(true)
+    }
+
+    pub fn create_dbml_specification(
+        &self,
+        context: &WorkspaceContext,
+        specification: &Specification,
+        audit: &AuditEvent,
+        idempotency: Option<(&str, &str, &str, &str, &str, &str)>,
+        source: Option<&DbmlBindingTransition>,
+    ) -> Result<bool, PersistenceError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let hash = content_hash(&specification.content);
+        let created = transaction.execute("INSERT INTO specifications(id,tenant_id,workspace_id,service_id,title,kind,content,version,content_hash,updated_at)
+             SELECT ?1,?2,?3,?4,?5,'dbml',?6,1,?7,?8 FROM services WHERE id=?4 AND tenant_id=?2 AND workspace_id=?3 ON CONFLICT(id) DO NOTHING", params![specification.id,context.tenant_id,context.workspace_id,specification.service_id,specification.title,specification.content,hash,specification.updated_at])?;
+        if created != 1 {
+            return Ok(false);
+        }
+        transaction.execute("INSERT INTO specification_revisions(specification_id,tenant_id,workspace_id,version,content,content_hash,created_by,created_at) VALUES(?1,?2,?3,1,?4,?5,?6,?7)", params![specification.id,context.tenant_id,context.workspace_id,specification.content,hash,context.actor_id,specification.updated_at])?;
+        if let Some(source) = source
+            && !apply_dbml_binding_transition(&transaction, context, &specification.id, source)?
+        {
+            return Ok(false);
+        }
+        insert_audit_event(&transaction, audit)?;
+        if let Some((key, tenant_id, workspace_id, fingerprint, resource_type, resource_id)) = idempotency {
+            transaction.execute(
+                "INSERT INTO api_idempotency(idempotency_key, tenant_id, workspace_id, fingerprint, resource_type, resource_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![key, tenant_id, workspace_id, fingerprint, resource_type, resource_id, Utc::now().to_rfc3339()],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    pub fn delete_dbml_specification_if_current(
+        &self,
+        context: &WorkspaceContext,
+        specification: &Specification,
+        audit: &AuditEvent,
+    ) -> Result<bool, PersistenceError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let deleted = transaction.execute("DELETE FROM specifications
+                 WHERE tenant_id=?1 AND workspace_id=?2 AND id=?3 AND kind='dbml' AND version=?4 AND updated_at=?5 AND content_hash=?6
+                   AND NOT EXISTS (SELECT 1 FROM specification_code_bindings WHERE specification_id=?3)", params![context.tenant_id,context.workspace_id,specification.id,specification.version,specification.updated_at,specification.content_hash])?;
+        if deleted != 1 {
+            return Ok(false);
+        }
+        transaction.execute(
+            "DELETE FROM specification_revisions WHERE tenant_id=?1 AND workspace_id=?2 AND specification_id=?3",
+            params![context.tenant_id, context.workspace_id, specification.id],
+        )?;
+        insert_audit_event(&transaction, audit)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+    pub fn dbml_sync_attempts(
+        &self,
+        context: &WorkspaceContext,
+        spec_id: &str,
+        binding: &SpecificationCodeBinding,
+        successful_only: bool,
+    ) -> Result<Vec<DbmlSyncRecord>, PersistenceError> {
+        let mut statement = self.connection.prepare("SELECT started_at,finished_at,trigger,result,snapshot,path,ref_kind,ref_name FROM dbml_sync_attempts WHERE tenant_id=?1 AND workspace_id=?2 AND specification_id=?3 AND binding_id=?4 AND binding_updated_at=?5 AND (NOT ?6 OR snapshot IS NOT NULL) ORDER BY started_at DESC LIMIT 12")?;
+        let rows = statement.query_map(
+            params![context.tenant_id, context.workspace_id, spec_id, binding.id, binding.updated_at, successful_only],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                ))
+            },
+        )?;
+        rows.map(|row| {
+            let (started_at, finished_at, trigger, result, serialized, path, ref_kind, ref_name) = row?;
+            let snapshot = serialized
+                .map(|value| serde_json::from_str(&value))
+                .transpose()
+                .map_err(|error| PersistenceError::new(error.to_string()))?;
+            Ok(DbmlSyncRecord { started_at, finished_at, trigger, result, snapshot, path, ref_kind, ref_name })
+        })
+        .collect()
+    }
+
+    pub fn dbml_revision_source(
+        &self,
+        context: &WorkspaceContext,
+        spec_id: &str,
+        revision: i64,
+    ) -> Result<Vec<DbmlSyncRecord>, PersistenceError> {
+        let mut statement = self.connection.prepare("SELECT started_at,finished_at,trigger,result,snapshot,path,ref_kind,ref_name FROM dbml_sync_attempts WHERE tenant_id=?1 AND workspace_id=?2 AND specification_id=?3 AND revision=?4 ORDER BY started_at LIMIT 1")?;
+        let rows = statement.query_map(params![context.tenant_id, context.workspace_id, spec_id, revision], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (started_at, finished_at, trigger, result, serialized, path, ref_kind, ref_name) = row?;
+            let snapshot = serialized
+                .map(|value| serde_json::from_str(&value))
+                .transpose()
+                .map_err(|error| PersistenceError::new(error.to_string()))?;
+            Ok(DbmlSyncRecord { started_at, finished_at, trigger, result, snapshot, path, ref_kind, ref_name })
+        })
+        .collect()
     }
 
     pub fn upsert_repository_snapshot(
@@ -2300,13 +2483,7 @@ impl SqliteStore {
     }
 
     pub fn upsert_repository_sync_schedule(&self, schedule: &RepositorySyncSchedule) -> Result<(), PersistenceError> {
-        self.connection.execute(
-            "INSERT INTO repository_sync_schedules(id,tenant_id,workspace_id,repository_id,ref_kind,ref_name,interval_seconds,enabled,next_run_at,created_at,updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)
-             ON CONFLICT(tenant_id,workspace_id,repository_id,ref_kind,ref_name) DO UPDATE SET interval_seconds=excluded.interval_seconds,enabled=excluded.enabled,next_run_at=excluded.next_run_at,updated_at=excluded.updated_at",
-            params![schedule.id, schedule.tenant_id, schedule.workspace_id, schedule.repository_id, schedule.ref_kind, schedule.ref_name, schedule.interval_seconds, schedule.enabled, schedule.next_run_at, schedule.created_at],
-        )?;
-        Ok(())
+        write_repository_schedule(&self.connection, schedule)
     }
 
     pub fn due_repository_sync_schedules(
@@ -3172,6 +3349,7 @@ fn kind_name(kind: SpecificationKind) -> &'static str {
     match kind {
         SpecificationKind::Markdown => "markdown",
         SpecificationKind::OpenApi => "openapi",
+        SpecificationKind::Dbml => "dbml",
     }
 }
 
@@ -3287,6 +3465,7 @@ fn parse_kind(kind: &str) -> rusqlite::Result<SpecificationKind> {
     match kind {
         "markdown" => Ok(SpecificationKind::Markdown),
         "openapi" => Ok(SpecificationKind::OpenApi),
+        "dbml" => Ok(SpecificationKind::Dbml),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
 }
@@ -3346,6 +3525,84 @@ fn file_sha256(path: &Path) -> Result<String, PersistenceError> {
         digest.update(&buffer[..read]);
     }
     Ok(format!("sha256:{:x}", digest.finalize()))
+}
+
+fn write_repository_schedule(
+    connection: &Connection,
+    schedule: &RepositorySyncSchedule,
+) -> Result<(), PersistenceError> {
+    connection.execute(
+            "INSERT INTO repository_sync_schedules(id,tenant_id,workspace_id,repository_id,ref_kind,ref_name,interval_seconds,enabled,next_run_at,created_at,updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)
+             ON CONFLICT(tenant_id,workspace_id,repository_id,ref_kind,ref_name) DO UPDATE SET interval_seconds=excluded.interval_seconds,enabled=excluded.enabled,next_run_at=excluded.next_run_at,updated_at=excluded.updated_at",
+            params![schedule.id, schedule.tenant_id, schedule.workspace_id, schedule.repository_id, schedule.ref_kind, schedule.ref_name, schedule.interval_seconds, schedule.enabled, schedule.next_run_at, schedule.created_at],
+        )?;
+    Ok(())
+}
+
+fn write_dbml_attempt(
+    transaction: &Connection,
+    context: &WorkspaceContext,
+    attempt: &DbmlSyncAttempt,
+) -> Result<(), PersistenceError> {
+    let snapshot = attempt
+        .snapshot
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|error| PersistenceError::new(error.to_string()))?;
+    let ref_kind = specification_ref_kind_name(attempt.binding.ref_kind);
+    transaction.execute("INSERT INTO dbml_sync_attempts(tenant_id,workspace_id,specification_id,binding_id,binding_updated_at,started_at,finished_at,trigger,result,snapshot,path,ref_kind,ref_name,revision)
+           VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)", params![context.tenant_id,context.workspace_id,attempt.binding.specification_id,attempt.binding.id,attempt.binding.updated_at,attempt.started_at,attempt.finished_at,attempt.trigger,attempt.result,snapshot,attempt.binding.path,ref_kind,attempt.binding.ref_name,attempt.revision])?;
+    Ok(())
+}
+
+fn apply_dbml_binding_transition(
+    transaction: &Connection,
+    context: &WorkspaceContext,
+    spec_id: &str,
+    change: &DbmlBindingTransition,
+) -> Result<bool, PersistenceError> {
+    let current = transaction.query_row("SELECT id,updated_at FROM specification_code_bindings WHERE tenant_id=?1 AND workspace_id=?2 AND specification_id=?3", params![context.tenant_id,context.workspace_id,spec_id], |row| Ok((row.get::<_,String>(0)?, row.get::<_,String>(1)?))).optional()?;
+    if current.as_ref().map(|(id, date)| (id.as_str(), date.as_str()))
+        != change.expected.as_ref().map(|binding| (binding.id.as_str(), binding.updated_at.as_str()))
+    {
+        return Ok(false);
+    }
+    if let Some(attempt) = &change.attempt {
+        let latest = transaction.query_row("SELECT started_at FROM dbml_sync_attempts WHERE tenant_id=?1 AND workspace_id=?2 AND specification_id=?3 AND binding_id=?4 AND binding_updated_at=?5 ORDER BY started_at DESC LIMIT 1", params![context.tenant_id,context.workspace_id,spec_id,attempt.binding.id,attempt.binding.updated_at], |row| row.get::<_,String>(0)).optional()?;
+        if latest.as_ref().is_some_and(|started_at| started_at >= &attempt.started_at) {
+            return Ok(false);
+        }
+    }
+    if change.next != change.expected {
+        if let Some(binding) = &change.next {
+            if transaction
+                .query_row(
+                    "SELECT 1 FROM service_repositories WHERE tenant_id=?1 AND workspace_id=?2 AND id=?3",
+                    params![context.tenant_id, context.workspace_id, binding.service_repository_id],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_none()
+            {
+                return Ok(false);
+            }
+            let ref_kind = specification_ref_kind_name(binding.ref_kind);
+            transaction.execute("INSERT INTO specification_code_bindings(tenant_id,workspace_id,specification_id,id,service_repository_id,path,ref_kind,ref_name,created_at,updated_at)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                ON CONFLICT(id) DO UPDATE SET path=excluded.path,ref_kind=excluded.ref_kind,ref_name=excluded.ref_name,updated_at=excluded.updated_at", params![context.tenant_id,context.workspace_id,spec_id,binding.id,binding.service_repository_id,binding.path,ref_kind,binding.ref_name,binding.created_at,binding.updated_at])?;
+        } else {
+            transaction.execute("DELETE FROM specification_code_bindings WHERE tenant_id=?1 AND workspace_id=?2 AND specification_id=?3", params![context.tenant_id,context.workspace_id,spec_id])?;
+        }
+    }
+    if let Some(attempt) = &change.attempt {
+        write_dbml_attempt(transaction, context, attempt)?;
+    }
+    if let Some(schedule) = &change.schedule {
+        write_repository_schedule(transaction, schedule)?;
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

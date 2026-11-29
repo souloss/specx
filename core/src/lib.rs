@@ -38,6 +38,7 @@ pub enum CoreError {
     DuplicateRefTrack,
     InvalidRefTrack,
     InvalidSpecificationCodeBinding,
+    InvalidDbml,
     InvalidRepositorySnapshot,
     ManagedSpecification,
     HasDependents(&'static str),
@@ -681,6 +682,15 @@ impl Core {
             .ok_or(CoreError::NotFound("service_repository"))?;
         ensure_tenant(context, &relation.tenant_id)?;
         ensure_workspace(context, &relation.workspace_id)?;
+        if self.specification_code_bindings().any(|binding| {
+            binding.service_repository_id == service_repository_id
+                && self
+                    .specifications
+                    .get(&binding.specification_id)
+                    .is_some_and(|spec| spec.kind == SpecificationKind::Dbml)
+        }) {
+            return Err(CoreError::HasDependents("dbml_specification_bindings"));
+        }
         self.ref_tracks.retain(|_, track| track.service_repository_id != service_repository_id);
         self.specification_code_bindings.retain(|_, binding| binding.service_repository_id != service_repository_id);
         self.service_repositories.remove(service_repository_id);
@@ -855,7 +865,8 @@ impl Core {
         let service = self.services.get(&specification.service_id).ok_or(CoreError::NotFound("service"))?;
         ensure_tenant(context, &service.tenant_id)?;
         ensure_workspace(context, &service.workspace_id)?;
-        if specification.kind == SpecificationKind::Markdown {
+        validate_dbml_content(specification.kind, &specification.content)?;
+        if matches!(specification.kind, SpecificationKind::Markdown | SpecificationKind::Dbml) {
             specification.content = specx_formats::normalize_line_endings(&specification.content);
         }
         self.specifications.insert(specification.id.clone(), specification.clone());
@@ -893,7 +904,8 @@ impl Core {
             return Err(CoreError::ManagedSpecification);
         }
         specification.title = title;
-        specification.content = if specification.kind == SpecificationKind::Markdown {
+        validate_dbml_content(specification.kind, &content)?;
+        specification.content = if matches!(specification.kind, SpecificationKind::Markdown | SpecificationKind::Dbml) {
             specx_formats::normalize_line_endings(&content)
         } else {
             content
@@ -926,7 +938,8 @@ impl Core {
         if binding.path.is_empty() {
             return Err(CoreError::InvalidSpecificationCodeBinding);
         }
-        specification.content = if specification.kind == SpecificationKind::Markdown {
+        validate_dbml_content(specification.kind, &content)?;
+        specification.content = if matches!(specification.kind, SpecificationKind::Markdown | SpecificationKind::Dbml) {
             specx_formats::normalize_line_endings(&content)
         } else {
             content
@@ -990,9 +1003,9 @@ impl Core {
         if binding.ref_kind == SpecificationRefKind::Commit {
             binding.ref_name.make_ascii_lowercase();
         }
-        validate_specification_ref(&binding)?;
+        validate_specification_ref(&binding, specification.kind)?;
         if let Some(existing) = self.specification_code_binding(context, &binding.specification_id) {
-            if !existing.path.is_empty() {
+            if !existing.path.is_empty() && specification.kind != SpecificationKind::Dbml {
                 return Err(CoreError::ManagedSpecification);
             }
             if existing.id != binding.id {
@@ -1243,7 +1256,18 @@ fn validate_ref_track(track: &ServiceRefTrack) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn validate_specification_ref(binding: &SpecificationCodeBinding) -> Result<(), CoreError> {
+fn validate_dbml_content(kind: SpecificationKind, content: &str) -> Result<(), CoreError> {
+    if kind == SpecificationKind::Dbml {
+        specx_formats::dbml::parse(content).map_err(|_| CoreError::InvalidDbml)?;
+    }
+    Ok(())
+}
+
+fn validate_specification_ref(binding: &SpecificationCodeBinding, kind: SpecificationKind) -> Result<(), CoreError> {
+    if kind == SpecificationKind::Dbml && (binding.path.is_empty() || binding.ref_kind == SpecificationRefKind::Commit)
+    {
+        return Err(CoreError::InvalidSpecificationCodeBinding);
+    }
     if !binding.path.is_empty() {
         let lower_path = binding.path.to_ascii_lowercase();
         let invalid_path = binding.path.starts_with('/')
@@ -1254,7 +1278,11 @@ fn validate_specification_ref(binding: &SpecificationCodeBinding) -> Result<(), 
             || binding.path.chars().any(char::is_control)
             || binding.path.chars().any(|character| matches!(character, '~' | '^' | ':' | '?' | '*' | '['))
             || binding.path.split('/').any(|part| part.is_empty() || part == ".");
-        if invalid_path || !(lower_path.ends_with(".md") || lower_path.ends_with(".markdown")) {
+        let valid_extension = match kind {
+            SpecificationKind::Dbml => lower_path.ends_with(".dbml"),
+            _ => lower_path.ends_with(".md") || lower_path.ends_with(".markdown"),
+        };
+        if invalid_path || !valid_extension {
             return Err(CoreError::InvalidSpecificationCodeBinding);
         }
     }

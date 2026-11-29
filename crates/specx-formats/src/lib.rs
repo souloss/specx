@@ -3,6 +3,8 @@
 //! Format code is intentionally independent from `specx-core`: it transforms
 //! content but never loads resources, opens a database, or performs a request.
 
+pub mod dbml;
+
 use serde_json::Value;
 use std::fmt;
 

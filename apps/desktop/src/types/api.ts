@@ -1,3 +1,5 @@
+import type { SpecificationKind } from "./domain";
+
 export type WorkspaceResponse = {
   id: string;
   tenantId: string;
@@ -28,7 +30,7 @@ export type CatalogResponse = {
     id: string;
     serviceId: string;
     title: string;
-    kind: "markdown" | "openapi";
+    kind: SpecificationKind;
     content: string;
     version: number;
     contentHash: string;
@@ -47,6 +49,7 @@ export type SpecificationRevisionResponse = {
   contentHash: string;
   createdBy: string;
   createdAt: string;
+  dbmlSource?: DbmlSyncAttempt;
 };
 export type SpecificationRevisionPageResponse = {
   items: SpecificationRevisionResponse[];
@@ -93,6 +96,7 @@ export type ServiceCodeBindingResponse = {
   etag: string;
 };
 export type ServiceCodeBindingPageResponse = { items: ServiceCodeBindingResponse[] };
+export type SpecificationCodeBindingPageResponse = { items: SpecificationCodeBindingResponse[] };
 export type RepositorySummaryResponse = { id: string; provider: string; displayName: string; canonicalUrl: string };
 export type ServiceRepositoryResponse = { id: string; repository: RepositorySummaryResponse; createdAt: string; updatedAt: string; etag: string };
 export type RepositoryRefsResponse = { defaultBranch: string; branches: string[]; tags: string[] };
@@ -102,11 +106,13 @@ export type SecretPageResponse = { items: SecretResponse[] };
 export type IntegrationResponse = { id: string; provider: string; displayName: string; secretId: string | null; permissions: string[]; createdAt: string; updatedAt: string };
 export type IntegrationPageResponse = { items: IntegrationResponse[] };
 export type OpenApiEnvironmentVariable = { key: string; value: string | null; sensitive: boolean; enabled: boolean; hasValue: boolean };
-export type OpenApiEnvironmentServer = { id: string; name: string; baseUrl: string; requestMode: "inherit" | "browser" | "agent" };
+/** Where an environment's requests execute: inherit the provider default, the browser, or the desktop agent. */
+export type RequestMode = "inherit" | "browser" | "agent";
+export type OpenApiEnvironmentServer = { id: string; name: string; baseUrl: string; requestMode: RequestMode };
 export type OpenApiEnvironmentInput = {
   name: string;
   baseUrl: string;
-  requestMode?: OpenApiEnvironmentServer["requestMode"];
+  requestMode?: RequestMode;
   servers?: OpenApiEnvironmentServer[];
   variables: Array<{ key: string; value?: string | null; sensitive: boolean; enabled: boolean }>;
 };
@@ -116,7 +122,7 @@ export type OpenApiEnvironment = {
   name: string;
   slug: string;
   baseUrl: string;
-  requestMode?: "inherit" | "browser" | "agent";
+  requestMode?: RequestMode;
   servers?: OpenApiEnvironmentServer[];
   variables: OpenApiEnvironmentVariable[];
   createdAt: string;
@@ -125,7 +131,7 @@ export type OpenApiEnvironment = {
 export type OpenApiRuntimeEnvironment = {
   environmentId: string;
   baseUrl: string;
-  requestMode?: "inherit" | "browser" | "agent";
+  requestMode?: RequestMode;
   servers?: OpenApiEnvironmentServer[];
   variables: Array<{ key: string; value: string }>;
 };
@@ -187,6 +193,24 @@ export type SpecificationSyncResponse = {
   changed: boolean;
   syncedAt: string;
   providerVersion: string;
+  dbmlAttempts?: DbmlSyncAttempt[];
+};
+export type SpecificationRemoteStatusResponse = {
+  remoteCommit: string | null;
+  lastSyncedCommit: string | null;
+  hasUpdate: boolean;
+  checkedAt: string;
+};
+export type SpecificationSyncPreviewResponse = {
+  previewToken: string;
+  resolvedCommit: string;
+  manifestHash: string;
+  path: string;
+  remoteContent: string;
+  remoteContentHash: string;
+  currentContentHash: string;
+  changed: boolean;
+  providerVersion: string;
 };
 export type RepositoryFileResponse = { path: string; byteLength: number; contentHash: string };
 export type RepositoryDiscoveryResponse = {
@@ -229,4 +253,37 @@ export type PublicOpenApiEnvironment = {
   name: string;
   baseUrl: string;
   variables: Array<{ key: string; value: string }>;
+};
+
+export type DbmlRange = { start: number; end: number };
+export type DbmlDefinition = { name: string; range: DbmlRange };
+export type DbmlColumn = DbmlDefinition & { nameRange: DbmlRange; dataType: string; dataTypeRange: DbmlRange; settings: DbmlRange | null; inherited: boolean };
+export type DbmlTable = DbmlDefinition & {
+  schema: string;
+  nameRange: DbmlRange;
+  body: DbmlRange;
+  columns: DbmlColumn[];
+  indexes: DbmlDefinition[];
+  indexBlock: DbmlRange | null;
+  checks: DbmlDefinition[];
+  checkBlock: DbmlRange | null;
+};
+export type DbmlEnum = DbmlDefinition & { schema: string; nameRange: DbmlRange; values: DbmlDefinition[] };
+export type DbmlEndpoint = { schema: string; table: string; columns: DbmlDefinition[]; nameRange: DbmlRange };
+export type DbmlRelation = { from: DbmlEndpoint; to: DbmlEndpoint; operator: string; range: DbmlRange; inline: boolean; inherited: boolean; settings: DbmlRange | null; name: DbmlDefinition | null };
+export type DbmlModel = { tables: DbmlTable[]; enums: DbmlEnum[]; relations: DbmlRelation[] };
+export type DbmlDiagnostic = { code: string; line: number; column: number };
+export type DbmlValidation = { model: DbmlModel | null; diagnostics: DbmlDiagnostic[] };
+export type DbmlRepositoryPreview = DbmlValidation & { commit: string };
+export type SpecificationSourceInput = { path: string; refKind: SpecificationRefKind; refName: string; expectedCommit?: string };
+export type DbmlSyncAttempt = {
+  startedAt: string;
+  finishedAt: string;
+  trigger: string;
+  result: string;
+  path: string;
+  refKind: string;
+  refName: string;
+  repositoryId: string | null;
+  resolvedCommit: string | null;
 };

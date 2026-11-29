@@ -93,7 +93,7 @@ async function saveService() {
       });
     }
     open.value = false;
-    toast(t(editing.value ? "service.updateSuccess" : "service.createSuccess"), 3000);
+    toast(t(editing.value ? "service.updateSuccess" : "service.createSuccess"), { variant: "success", duration: 3000 });
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : t(editing.value ? "service.updateFailed" : "service.createFailed");
   } finally {

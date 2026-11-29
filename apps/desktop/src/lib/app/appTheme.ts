@@ -39,14 +39,13 @@ export const DEFAULT_APP_CUSTOM_UI_COLORS_DARK: AppCustomUiColors = {
 export interface AppCustomUiColorDef {
   key: keyof AppCustomUiColors;
   varName: string;
-  rgbVarName?: string;
   labelKey: string;
 }
 
 export const APP_CUSTOM_UI_COLOR_DEFS: readonly AppCustomUiColorDef[] = [
   { key: "background", varName: "--background", labelKey: "settings.customUiBackground" },
   { key: "foreground", varName: "--foreground", labelKey: "settings.customUiForeground" },
-  { key: "primary", varName: "--primary", rgbVarName: "--specx-primary-rgb", labelKey: "settings.customUiPrimary" },
+  { key: "primary", varName: "--primary", labelKey: "settings.customUiPrimary" },
   { key: "border", varName: "--border", labelKey: "settings.customUiBorder" },
   { key: "sidebar", varName: "--sidebar", labelKey: "settings.customUiSidebar" },
 ];

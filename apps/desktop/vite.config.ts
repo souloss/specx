@@ -7,10 +7,7 @@ import { defineConfig } from "vite";
 
 const isDesktop = process.env.TAURI_ENV_PLATFORM !== undefined;
 const apiTarget = process.env.SPECX_API_PROXY_TARGET ?? "http://127.0.0.1:4224";
-const apiOrigin = new URL(apiTarget).origin;
-// When the API is configured with a public reverse-proxy origin, browser
-// writes through the dev proxy must carry that same origin as well.
-const publicOrigin = process.env.SPECX_PUBLIC_ORIGIN?.trim() || apiOrigin;
+const publicOrigin = process.env.SPECX_PUBLIC_ORIGIN?.trim();
 const packageInfo = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 const releaseConfig = JSON.parse(readFileSync(new URL("../../release.config.json", import.meta.url), "utf8"));
 
@@ -33,12 +30,13 @@ export default defineConfig({
       "/api": {
         target: apiTarget,
         changeOrigin: false,
-        // The browser Origin is the dev-server address, while the API sees a
-        // same-process proxy. Align it with the configured public API origin
-        // so write-origin protection does not reject local development calls.
         configure(proxy) {
           proxy.on("proxyReq", (proxyRequest, request) => {
-            if (request.headers.origin) proxyRequest.setHeader("origin", publicOrigin);
+            // Host and Origin already agree through the default dev proxy.
+            // Translate same-origin requests when the host expects a public origin.
+            if (publicOrigin && request.headers.origin === `http://${request.headers.host}`) {
+              proxyRequest.setHeader("origin", publicOrigin);
+            }
           });
         },
       },

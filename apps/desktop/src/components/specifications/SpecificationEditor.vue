@@ -3,22 +3,23 @@ import { computed, nextTick, ref, watch } from "vue";
 import { Eye, FileEdit, Save, Split, X } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import MarkdownPreview from "./markdown/MarkdownPreview.vue";
-import OpenApiPreview from "./openapi/OpenApiPreview.vue";
-import OpenApiCodeEditor from "./openapi/shared/OpenApiCodeEditor.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import type { Specification } from "@/types/domain";
 import { formatDate } from "@/lib/core";
 import { i18n, translate } from "@/i18n";
-import { parseOpenApiContent } from "@/lib/specifications/openapi/contract/openapi";
+import { specificationType } from "@/lib/specifications/registry";
 
 const props = defineProps<{ specification: Specification }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const workspace = useWorkspaceStore();
 const t = translate;
+const provider = computed(() => specificationType(props.specification.kind));
+const editorComponent = computed(() => provider.value.content.editor.component);
+const previewComponent = computed(() => provider.value.content.preview?.component);
+const contentLabelKey = computed(() => provider.value.steps.flatMap((step) => step.fields ?? []).find((field) => field.id === "content")?.labelKey ?? ("specification.content" as const));
 const title = ref("");
 const content = ref("");
-const openapiFormat = ref<"json" | "yaml">("yaml");
+const contentFormat = ref<"json" | "yaml">("yaml");
 const mode = ref<"edit" | "split" | "preview">("split");
 const ready = ref(false);
 const titleInput = ref<HTMLInputElement>();
@@ -29,7 +30,7 @@ const draft = computed(() => workspace.specificationDraft(props.specification.id
 const dirty = computed(() => workspace.hasUnsavedSpecification(props.specification.id));
 const status = computed(() => draft.value?.status ?? "saved");
 const remote = computed(() => draft.value?.remote);
-const canSave = computed(() => dirty.value && Boolean(title.value.trim()) && Boolean(content.value.trim()) && (props.specification.kind !== "openapi" || Boolean(parseOpenApiContent(content.value))) && status.value !== "saving");
+const canSave = computed(() => dirty.value && Boolean(title.value.trim()) && Boolean(content.value.trim()) && (provider.value.content.validate?.(content.value) ?? true) && status.value !== "saving");
 const wordCount = computed(() => content.value.trim().split(/\s+/).filter(Boolean).length);
 const lineCount = computed(() => (content.value ? content.value.split("\n").length : 0));
 
@@ -37,7 +38,7 @@ function syncFromStore() {
   const saved = workspace.beginSpecificationEdit(props.specification.id);
   title.value = saved?.title ?? props.specification.title;
   content.value = saved?.content ?? props.specification.content;
-  openapiFormat.value = content.value.trimStart().startsWith("{") ? "json" : "yaml";
+  contentFormat.value = provider.value.content.detectFormat?.(content.value) ?? "yaml";
   ready.value = true;
 }
 
@@ -123,18 +124,39 @@ function discardAndClose() {
           <span>{{ t("specification.lineCount", { count: lineCount }) }}</span>
           <span aria-hidden="true">·</span>
           <span>{{ t("specification.wordCount", { count: wordCount }) }}</span>
-          <span v-if="dirty" class="text-amber-600 dark:text-amber-400">· {{ t("specification.unsavedChanges") }}</span>
+          <span v-if="dirty" class="text-warning">· {{ t("specification.unsavedChanges") }}</span>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <div class="flex items-center rounded-md border border-border p-0.5" role="group" :aria-label="t('specification.preview')">
-          <button type="button" class="flex items-center gap-1 rounded px-2 py-1.5 text-xs" :class="mode === 'edit' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'" :aria-label="t('specification.editor')" :aria-pressed="mode === 'edit'" @click="mode = 'edit'">
+          <button
+            type="button"
+            class="flex items-center gap-1 rounded px-2 py-1.5 text-xs transition-colors"
+            :class="mode === 'edit' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'"
+            :aria-label="t('specification.editor')"
+            :aria-pressed="mode === 'edit'"
+            @click="mode = 'edit'"
+          >
             <FileEdit class="h-3.5 w-3.5" aria-hidden="true" /><span class="hidden sm:inline">{{ t("specification.editor") }}</span>
           </button>
-          <button type="button" class="flex items-center gap-1 rounded px-2 py-1.5 text-xs" :class="mode === 'split' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'" :aria-label="t('specification.splitView')" :aria-pressed="mode === 'split'" @click="mode = 'split'">
+          <button
+            type="button"
+            class="flex items-center gap-1 rounded px-2 py-1.5 text-xs transition-colors"
+            :class="mode === 'split' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'"
+            :aria-label="t('specification.splitView')"
+            :aria-pressed="mode === 'split'"
+            @click="mode = 'split'"
+          >
             <Split class="h-3.5 w-3.5" aria-hidden="true" /><span class="hidden sm:inline">{{ t("specification.splitView") }}</span>
           </button>
-          <button type="button" class="flex items-center gap-1 rounded px-2 py-1.5 text-xs" :class="mode === 'preview' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'" :aria-label="t('specification.preview')" :aria-pressed="mode === 'preview'" @click="mode = 'preview'">
+          <button
+            type="button"
+            class="flex items-center gap-1 rounded px-2 py-1.5 text-xs transition-colors"
+            :class="mode === 'preview' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent'"
+            :aria-label="t('specification.preview')"
+            :aria-pressed="mode === 'preview'"
+            @click="mode = 'preview'"
+          >
             <Eye class="h-3.5 w-3.5" aria-hidden="true" /><span class="hidden sm:inline">{{ t("specification.preview") }}</span>
           </button>
         </div>
@@ -143,7 +165,7 @@ function discardAndClose() {
       </div>
     </header>
 
-    <div v-if="status === 'conflict'" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100" role="alert">
+    <div v-if="status === 'conflict'" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/60 bg-warning-bg p-3 text-sm text-warning-foreground" role="alert">
       <div>
         <strong class="block">{{ t("specification.saveConflict") }}</strong>
         <span class="text-xs opacity-80"
@@ -155,26 +177,16 @@ function discardAndClose() {
         <Button size="sm" variant="secondary" @click="workspace.updateSpecificationDraft(specification.id, { title, content })">{{ t("specification.keepDraft") }}</Button>
       </div>
     </div>
-    <div v-if="status === 'conflict' && remote" class="min-h-0 rounded-md border border-amber-300 bg-amber-50/40 p-3 dark:border-amber-700 dark:bg-amber-950/10">
+    <div v-if="status === 'conflict' && remote" class="min-h-0 rounded-md border border-warning/40 bg-warning-bg/40 p-3">
       <div class="mb-2 text-xs font-medium text-muted-foreground">{{ t("specification.remoteVersion", { version: remote.version }) }}</div>
-      <div class="max-h-48 overflow-y-auto rounded border border-border bg-background p-3"><OpenApiPreview v-if="specification.kind === 'openapi'" :content="remote.content" /><MarkdownPreview v-else :content="remote.content" /></div>
+      <div class="max-h-48 overflow-y-auto rounded border border-border bg-background p-3"><component :is="previewComponent" :content="remote.content" /></div>
     </div>
     <p v-if="status === 'error'" role="alert" class="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{{ draft?.error || t("specification.saveFailed") }}</p>
 
     <div class="grid min-h-0 flex-1 gap-3" :class="mode === 'split' ? 'lg:grid-cols-2' : 'grid-cols-1'">
-      <OpenApiCodeEditor v-if="specification.kind === 'openapi' && mode !== 'preview'" v-model="content" :label="t('specification.openapiContent')" :format="openapiFormat" @update:format="openapiFormat = $event" />
-      <textarea
-        v-else-if="mode !== 'preview'"
-        v-model="content"
-        name="content"
-        autocomplete="off"
-        class="min-h-[360px] w-full resize-none rounded-md border border-border bg-muted/10 p-4 font-mono text-sm leading-relaxed outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-        :aria-label="t('specification.content')"
-        spellcheck="false"
-      />
+      <component :is="editorComponent" v-if="mode !== 'preview'" v-model="content" class="min-h-0" :label="t(contentLabelKey)" :format="contentFormat" @update:format="contentFormat = $event" />
       <div v-if="mode !== 'edit'" class="min-h-[360px] min-w-0 overflow-auto rounded-md border border-border bg-background p-4">
-        <OpenApiPreview v-if="specification.kind === 'openapi'" :content="content" />
-        <MarkdownPreview v-else :content="content" />
+        <component :is="previewComponent" :content="content" />
       </div>
     </div>
     <footer class="flex items-center justify-between text-xs text-muted-foreground" role="status" aria-live="polite">

@@ -3,17 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import OpenApiProviderPanel from "./OpenApiProviderPanel.vue";
 
-const mockWorkspace = vi.hoisted(() => ({
-  createOpenApiEnvironment: vi.fn(),
+const mockOpenApi = vi.hoisted(() => ({
+  openApiProviderFor: vi.fn(),
   loadOpenApiProvider: vi.fn(),
+  createOpenApiEnvironment: vi.fn(),
   updateOpenApiEnvironment: vi.fn(),
   updateOpenApiSettings: vi.fn(),
   deleteOpenApiEnvironment: vi.fn(),
-  enableOpenApiMock: vi.fn(),
-  disableOpenApiMock: vi.fn(),
 }));
 
-vi.mock("@/stores/workspace", () => ({ useWorkspaceStore: () => mockWorkspace }));
+vi.mock("@/stores/specifications/openapi", () => ({ useOpenApiStore: () => mockOpenApi }));
+vi.mock("@/stores/workspace", () => ({ useWorkspaceStore: () => ({ catalog: { workspace: { id: "workspace" } } }) }));
 
 const provider = {
   serviceId: "svc-api",
@@ -27,12 +27,14 @@ const provider = {
 describe("OpenAPI provider overview", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOpenApi.openApiProviderFor.mockReturnValue(provider);
+    mockOpenApi.loadOpenApiProvider.mockResolvedValue(provider);
     setActivePinia(createPinia());
   });
 
-  it("summarizes the provider and creates a labeled environment with variables", async () => {
+  it("loads the provider on mount and summarizes it", async () => {
     const wrapper = mount(OpenApiProviderPanel, {
-      props: { serviceId: "svc-api", provider },
+      props: { serviceId: "svc-api" },
       global: {
         stubs: {
           Dialog: { template: "<div><slot /></div>" },
@@ -43,9 +45,28 @@ describe("OpenAPI provider overview", () => {
         },
       },
     });
+    await flushPromises();
 
+    expect(mockOpenApi.loadOpenApiProvider).toHaveBeenCalledWith("svc-api");
     expect(wrapper.text()).toContain("16");
     expect(wrapper.text()).toContain("4");
+  });
+
+  it("creates a labeled environment with variables", async () => {
+    const wrapper = mount(OpenApiProviderPanel, {
+      props: { serviceId: "svc-api" },
+      global: {
+        stubs: {
+          Dialog: { template: "<div><slot /></div>" },
+          DialogContent: { template: "<div><slot /></div>" },
+          DialogFooter: { template: "<div><slot /></div>" },
+          DialogHeader: { template: "<div><slot /></div>" },
+          DialogTitle: { template: "<div><slot /></div>" },
+        },
+      },
+    });
+    await flushPromises();
+
     await wrapper
       .findAll("button")
       .find((button) => button.text().includes("新建环境"))!
@@ -59,7 +80,7 @@ describe("OpenAPI provider overview", () => {
     await wrapper.get("form").trigger("submit");
     await flushPromises();
 
-    expect(mockWorkspace.createOpenApiEnvironment).toHaveBeenCalledWith(
+    expect(mockOpenApi.createOpenApiEnvironment).toHaveBeenCalledWith(
       "svc-api",
       expect.objectContaining({
         name: "QA",
@@ -67,13 +88,12 @@ describe("OpenAPI provider overview", () => {
         variables: [expect.objectContaining({ key: "tenant", value: undefined, enabled: true, sensitive: false })],
       }),
     );
-    expect(mockWorkspace.loadOpenApiProvider).toHaveBeenCalledWith("svc-api");
   });
 
   it("keeps Mock controls out of the provider UI even if enabled on the server", () => {
-    const wrapper = mount(OpenApiProviderPanel, { props: { serviceId: "svc-api", provider: { ...provider, settings: { ...provider.settings, mockEnabled: true } } } });
+    mockOpenApi.openApiProviderFor.mockReturnValue({ ...provider, settings: { ...provider.settings, mockEnabled: true } });
+    const wrapper = mount(OpenApiProviderPanel, { props: { serviceId: "svc-api" } });
     expect(wrapper.find("#openapi-mock-heading").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("Mock");
-    expect(mockWorkspace.enableOpenApiMock).not.toHaveBeenCalled();
   });
 });

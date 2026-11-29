@@ -313,6 +313,7 @@
       "delete": [
         "204",
         "404",
+        "409",
         "412",
         "428"
       ],
@@ -363,11 +364,14 @@
         "403",
         "404",
         "409",
+        "412",
         "413",
         "415",
         "422",
+        "428",
         "429",
-        "500"
+        "500",
+        "502"
       ]
     },
     "/specifications/{specification_id}": {
@@ -414,7 +418,8 @@
         "409",
         "412",
         "422",
-        "428"
+        "428",
+        "502"
       ]
     },
     "/specifications/{specification_id}/revisions": {
@@ -464,6 +469,8 @@
         "200",
         "404",
         "409",
+        "412",
+        "422",
         "502"
       ]
     },
@@ -683,6 +690,48 @@
         "404",
         "429",
         "500"
+      ]
+    },
+    "/services/{service_id}/dbml/repository-preview": {
+      "post": [
+        "200",
+        "404",
+        "422",
+        "502"
+      ]
+    },
+    "/services/{service_id}/dbml/validate": {
+      "post": [
+        "200",
+        "403",
+        "404"
+      ]
+    },
+    "/specifications/{specification_id}/revisions/{version}/dbml-model": {
+      "get": [
+        "200",
+        "404"
+      ]
+    },
+    "/services/{service_id}/specification-code-bindings": {
+      "get": [
+        "200",
+        "404"
+      ]
+    },
+    "/specifications/{specification_id}/remote-status": {
+      "get": [
+        "200",
+        "404",
+        "502"
+      ]
+    },
+    "/specifications/{specification_id}/sync-preview": {
+      "get": [
+        "200",
+        "404",
+        "422",
+        "502"
       ]
     }
   },
@@ -918,6 +967,7 @@
     },
     "/specifications/{specification_id}/sync": {
       "post": [
+        "previewToken",
         "specification_id"
       ]
     },
@@ -993,6 +1043,37 @@
     "/specifications/{specification_id}/publications/{publication_id}": {
       "delete": [
         "publication_id",
+        "specification_id"
+      ]
+    },
+    "/services/{service_id}/dbml/repository-preview": {
+      "post": [
+        "service_id"
+      ]
+    },
+    "/services/{service_id}/dbml/validate": {
+      "post": [
+        "service_id"
+      ]
+    },
+    "/specifications/{specification_id}/revisions/{version}/dbml-model": {
+      "get": [
+        "specification_id",
+        "version"
+      ]
+    },
+    "/services/{service_id}/specification-code-bindings": {
+      "get": [
+        "service_id"
+      ]
+    },
+    "/specifications/{specification_id}/remote-status": {
+      "get": [
+        "specification_id"
+      ]
+    },
+    "/specifications/{specification_id}/sync-preview": {
+      "get": [
         "specification_id"
       ]
     }
@@ -1384,6 +1465,7 @@
         "refName"
       ],
       "properties": [
+        "expectedCommit",
         "path",
         "refKind",
         "refName"
@@ -1423,18 +1505,19 @@
     },
     "SpecificationSyncResponse": {
       "required": [
-        "changed",
-        "contentHash",
-        "manifestHash",
-        "providerVersion",
-        "resolvedCommit",
-        "snapshotId",
         "specification",
-        "syncedAt"
+        "snapshotId",
+        "manifestHash",
+        "resolvedCommit",
+        "contentHash",
+        "changed",
+        "syncedAt",
+        "providerVersion"
       ],
       "properties": [
         "changed",
         "contentHash",
+        "dbmlAttempts",
         "manifestHash",
         "providerVersion",
         "resolvedCommit",
@@ -1525,18 +1608,19 @@
     },
     "SpecificationRevisionResponse": {
       "required": [
+        "specificationId",
+        "version",
         "content",
         "contentHash",
-        "createdAt",
         "createdBy",
-        "specificationId",
-        "version"
+        "createdAt"
       ],
       "properties": [
         "content",
         "contentHash",
         "createdAt",
         "createdBy",
+        "dbmlSource",
         "specificationId",
         "version"
       ]
@@ -1813,9 +1897,11 @@
         "refName"
       ],
       "properties": [
+        "expectedCommit",
         "path",
         "refKind",
-        "refName"
+        "refName",
+        "specificationEtag"
       ]
     },
     "UpdateServiceRequest": {
@@ -1991,8 +2077,17 @@
       ]
     },
     "OpenApiEnvironmentServer": {
-      "required": ["baseUrl", "id", "name"],
-      "properties": ["baseUrl", "id", "name", "requestMode"]
+      "required": [
+        "baseUrl",
+        "id",
+        "name"
+      ],
+      "properties": [
+        "baseUrl",
+        "id",
+        "name",
+        "requestMode"
+      ]
     },
     "OpenApiEnvironmentVariableInput": {
       "required": [
@@ -2188,6 +2283,112 @@
       "properties": [
         "key",
         "value"
+      ]
+    },
+    "DbmlRepositoryPreview": {
+      "required": [
+        "diagnostics",
+        "commit"
+      ],
+      "properties": [
+        "diagnostics",
+        "model",
+        "commit"
+      ]
+    },
+    "DbmlValidationRequest": {
+      "required": [
+        "content"
+      ],
+      "properties": [
+        "content"
+      ]
+    },
+    "DbmlValidationResponse": {
+      "required": [
+        "diagnostics"
+      ],
+      "properties": [
+        "diagnostics",
+        "model"
+      ]
+    },
+    "DbmlDiagnostic": {
+      "required": [
+        "code",
+        "line",
+        "column"
+      ],
+      "properties": [
+        "code",
+        "column",
+        "line"
+      ]
+    },
+    "DbmlSyncAttemptResponse": {
+      "required": [
+        "startedAt",
+        "finishedAt",
+        "trigger",
+        "result",
+        "path",
+        "refKind",
+        "refName"
+      ],
+      "properties": [
+        "finishedAt",
+        "path",
+        "refKind",
+        "refName",
+        "repositoryId",
+        "resolvedCommit",
+        "result",
+        "startedAt",
+        "trigger"
+      ]
+    },
+    "SpecificationCodeBindingPageResponse": {
+      "required": [
+        "items"
+      ],
+      "properties": [
+        "items"
+      ]
+    },
+    "SpecificationRemoteStatusResponse": {
+      "required": [
+        "checkedAt",
+        "hasUpdate"
+      ],
+      "properties": [
+        "checkedAt",
+        "hasUpdate",
+        "lastSyncedCommit",
+        "remoteCommit"
+      ]
+    },
+    "SpecificationSyncPreviewResponse": {
+      "required": [
+        "changed",
+        "currentContentHash",
+        "manifestHash",
+        "path",
+        "previewToken",
+        "providerVersion",
+        "remoteContent",
+        "remoteContentHash",
+        "resolvedCommit"
+      ],
+      "properties": [
+        "changed",
+        "currentContentHash",
+        "manifestHash",
+        "path",
+        "previewToken",
+        "providerVersion",
+        "remoteContent",
+        "remoteContentHash",
+        "resolvedCommit"
       ]
     }
   }

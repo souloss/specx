@@ -1,6 +1,7 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { useWorkspaceStore } from "./workspace";
+import { useOpenApiStore } from "./specifications/openapi";
 import { useCreateQueueStore } from "./createQueueStore";
 import { useSettingsStore } from "./settingsStore";
 import { catalogSidebarLayout, filterResourceTree, layoutPlacements, layoutTree } from "@/lib/sidebar/catalogNavigation";
@@ -18,6 +19,7 @@ export type NamingDraft = { id: string; kind: "group" | "resource"; name: string
  * receive tree nodes and never make HTTP or Tauri calls themselves. */
 export const useNavigationStore = defineStore("navigation", () => {
   const workspace = useWorkspaceStore();
+  const openapi = useOpenApiStore();
   const settings = useSettingsStore();
   const creations = useCreateQueueStore();
   const layout = ref<SidebarLayout>({ groups: [], order: [] });
@@ -126,11 +128,11 @@ export const useNavigationStore = defineStore("navigation", () => {
       settings.showSettingsPage = false;
       workspace.selectService(node.id);
     } else if (node.type === "leaf") {
-      if (node.specificationId && node.modelRef) workspace.openOpenApiModel(node.specificationId, node.modelRef);
+      if (node.specificationId && node.modelRef) openapi.openOpenApiModel(node.specificationId, node.modelRef);
       else if (node.specificationId) workspace.openSpecification(node.specificationId, node.operationKey, node.label);
     } else if (node.type === "directory") {
       if (node.providerRoot && node.providerKind) workspace.openProvider(node.serviceId ?? node.parentId ?? "", node.providerKind);
-      else if (node.specificationId && node.modelsDirectory) workspace.openOpenApiModel(node.specificationId);
+      else if (node.specificationId && node.modelsDirectory) openapi.openOpenApiModel(node.specificationId);
       else if (node.specificationId) workspace.openSpecification(node.specificationId);
       toggle(node.id);
     } else toggle(node.id);

@@ -21,7 +21,7 @@ use specx_core::CoreError;
 pub struct ErrorResponse {
     #[schema(minimum = 1, maximum = 1)]
     version: u8,
-    code: &'static str,
+    pub(crate) code: &'static str,
     message_key: &'static str,
     /// Parameters are JSON scalars selected by the catalog entry. The current
     /// catalog is parameterless, but this keeps future interpolation typed.
@@ -82,8 +82,14 @@ error_catalog! {
     PreconditionRequired => (428, "precondition_required", "apiError.preconditionRequired"),
     PreconditionFailed => (412, "precondition_failed", "apiError.preconditionFailed"),
     RepositorySyncFailed => (502, "repository_sync_failed", "apiError.repositorySyncFailed"),
+    RepositoryAuthFailed => (502, "repository_auth_failed", "apiError.repositoryAuthFailed"),
+    RepositoryRefNotFound => (502, "repository_ref_not_found", "apiError.repositoryRefNotFound"),
+    RepositoryUnreachable => (502, "repository_unreachable", "apiError.repositoryUnreachable"),
     EmptyName => (422, "empty_name", "apiError.emptyName"),
     EmptySlug => (422, "empty_slug", "apiError.emptySlug"),
+    InvalidDbml => (422, "invalid_dbml", "apiError.invalidDbml"),
+    DbmlSourceChanged => (412, "dbml_source_changed", "apiError.dbmlSourceChanged"),
+    DbmlFileMissing => (422, "dbml_file_missing", "apiError.dbmlFileMissing"),
     EmptyContent => (422, "empty_content", "apiError.emptyContent"),
     InvalidParent => (422, "invalid_parent", "apiError.invalidParent"),
     GroupCycle => (409, "group_cycle", "apiError.groupCycle"),
@@ -114,6 +120,7 @@ impl From<CoreError> for ErrorKind {
         match error {
             CoreError::EmptyName => Self::EmptyName,
             CoreError::EmptySlug => Self::EmptySlug,
+            CoreError::InvalidDbml => Self::InvalidDbml,
             CoreError::EmptyContent => Self::EmptyContent,
             CoreError::NotFound(_) => Self::NotFound,
             CoreError::ScopeMismatch => Self::ScopeMismatch,

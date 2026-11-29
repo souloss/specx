@@ -146,7 +146,7 @@ const portal = useAppearancePortal();
   border-radius: 7px;
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: 0 6px 20px #0002;
+  box-shadow: var(--shadow-elevated);
 }
 .environment-action {
   display: flex;

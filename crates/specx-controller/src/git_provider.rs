@@ -104,6 +104,63 @@ impl GitProviderError {
             Self::Io(_) => "git_provider_io_failed",
         }
     }
+
+    pub fn failure_class(&self) -> GitFailureClass {
+        match self {
+            Self::CommandFailed { operation: "resolve", detail }
+            | Self::CommandFailed { operation: "refs", detail }
+            | Self::CommandFailed { operation: "clone", detail }
+            | Self::CommandFailed { operation: "fetch", detail } => {
+                let lowered = detail.to_ascii_lowercase();
+                let mentions = |needle: &str| lowered.contains(needle);
+                if mentions("authentication failed")
+                    || mentions("could not read username")
+                    || mentions("terminal prompts disabled")
+                    || mentions("access denied")
+                    || mentions("permission denied")
+                    || mentions("invalid username or password")
+                    || mentions("unauthorized")
+                    || mentions("http 401")
+                    || mentions("http 403")
+                    || mentions("fatal: unable to access") && (mentions("403") || mentions("401"))
+                {
+                    GitFailureClass::Authentication
+                } else if (mentions("remote branch") || mentions("remote ref") || mentions("tag"))
+                    && mentions("not found")
+                    || mentions("couldn't find remote ref")
+                    || mentions("not found in upstream")
+                    || mentions("does not match any")
+                    || mentions("no such ref")
+                    || mentions("remote does not advertise refs/")
+                {
+                    GitFailureClass::RefNotFound
+                } else if mentions("could not resolve host")
+                    || mentions("connection timed out")
+                    || mentions("connection refused")
+                    || mentions("failed to connect")
+                    || mentions("network is unreachable")
+                    || mentions("timed out")
+                    || mentions("ssl")
+                    || mentions("tls")
+                    || mentions("unable to access")
+                {
+                    GitFailureClass::Unreachable
+                } else {
+                    GitFailureClass::Other
+                }
+            }
+            _ => GitFailureClass::Other,
+        }
+    }
+}
+
+/// Actionable failure class for repository operations surfaced to the UI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GitFailureClass {
+    Authentication,
+    RefNotFound,
+    Unreachable,
+    Other,
 }
 
 impl std::fmt::Display for GitProviderError {
@@ -287,6 +344,44 @@ impl CommandGitProvider {
             }
         }
     }
+
+    /// Resolves the commit a branch or tag currently points at on the remote
+    /// without materializing a checkout. Commit refs are not supported because
+    /// they cannot be probed cheaply.
+    pub fn resolve_remote_commit(
+        &self,
+        repository_url: &str,
+        ref_kind: SpecificationRefKind,
+        ref_name: &str,
+    ) -> Result<String, GitProviderError> {
+        if repository_url.trim().is_empty() || ref_name.trim().is_empty() {
+            return Err(GitProviderError::InvalidRequest);
+        }
+        let refspec = match ref_kind {
+            SpecificationRefKind::Branch => format!("refs/heads/{ref_name}"),
+            SpecificationRefKind::Tag => format!("refs/tags/{ref_name}"),
+            SpecificationRefKind::Commit => return Err(GitProviderError::InvalidRequest),
+        };
+        let peeled = format!("{refspec}^{{}}");
+        let output = self.run_git(None, &["ls-remote", "--", repository_url, &refspec, &peeled], "resolve")?;
+        let text = String::from_utf8(output).map_err(|_| GitProviderError::InvalidUtf8)?;
+        let refs = text.lines().filter_map(|line| line.split_once('\t'));
+        let (commit, _) = refs
+            .clone()
+            .find(|(_, name)| *name == peeled)
+            .or_else(|| refs.clone().find(|(_, name)| *name == refspec))
+            .ok_or_else(|| GitProviderError::CommandFailed {
+                operation: "resolve",
+                detail: format!("remote does not advertise {refspec}"),
+            })?;
+        if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(GitProviderError::CommandFailed {
+                operation: "resolve",
+                detail: "unexpected ls-remote output".into(),
+            });
+        }
+        Ok(commit.to_owned())
+    }
 }
 
 impl GitProvider for CommandGitProvider {
@@ -332,11 +427,13 @@ impl GitRepositoryProvider for CommandGitProvider {
             credential: request.credential.clone(),
         });
         let result = self.resolve_repository(request, &checkout).and_then(|(commit, manifest, tree_ref)| {
-            let paths = self.run_git(Some(&checkout), &["ls-tree", "-r", "--name-only", &tree_ref], "resolve")?;
+            let paths = self.run_git(Some(&checkout), &["ls-tree", "-rz", "--full-tree", &tree_ref], "resolve")?;
             let mut files = Vec::new();
             let mut total_bytes = 0usize;
-            for path in String::from_utf8(paths).map_err(|_| GitProviderError::InvalidUtf8)?.lines() {
-                if path.trim().is_empty() {
+            for entry in paths.split(|byte| *byte == 0).filter(|entry| !entry.is_empty()) {
+                let Ok(entry) = std::str::from_utf8(entry) else { continue };
+                let Some((metadata, path)) = entry.split_once('\t') else { continue };
+                if !matches!(metadata.split(' ').next(), Some("100644" | "100755")) || path.trim().is_empty() {
                     continue;
                 }
                 if files.len() >= MAX_REPOSITORY_FILES {
@@ -442,7 +539,15 @@ pub fn validate_markdown_path(path: &str) -> Result<(), GitProviderError> {
     Ok(())
 }
 
+pub fn validate_dbml_path(path: &str) -> Result<(), GitProviderError> {
+    validate_document_path(path, &[".dbml"])
+}
+
 pub fn validate_openapi_path(path: &str) -> Result<(), GitProviderError> {
+    validate_document_path(path, &[".json", ".yaml", ".yml"])
+}
+
+fn validate_document_path(path: &str, extensions: &[&str]) -> Result<(), GitProviderError> {
     let lower = path.to_ascii_lowercase();
     if path.trim().is_empty()
         || path.starts_with('/')
@@ -452,7 +557,7 @@ pub fn validate_openapi_path(path: &str) -> Result<(), GitProviderError> {
         || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
         || path.chars().any(char::is_control)
         || path.chars().any(|character| matches!(character, '~' | '^' | ':' | '?' | '*' | '['))
-        || !(lower.ends_with(".json") || lower.ends_with(".yaml") || lower.ends_with(".yml"))
+        || !extensions.iter().any(|extension| lower.ends_with(extension))
     {
         return Err(GitProviderError::InvalidRequest);
     }

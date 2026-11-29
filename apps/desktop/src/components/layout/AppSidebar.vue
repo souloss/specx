@@ -64,7 +64,7 @@ async function refresh() {
   try {
     await workspace.refresh();
   } catch (error) {
-    toast(error instanceof Error ? error.message : t("sidebar.refreshFailed"), 5000);
+    toast(error instanceof Error ? error.message : t("sidebar.refreshFailed"), { variant: "error", duration: 5000 });
   }
 }
 defineExpose({ focusSearch });

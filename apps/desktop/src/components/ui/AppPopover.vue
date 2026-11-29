@@ -14,7 +14,7 @@ const portal = useAppearancePortal();
 </template>
 <style>
 .app-popover {
-  z-index: 100;
+  z-index: var(--specx-floating-layer-z-index);
   max-width: calc(100vw - 24px);
   max-height: var(--reka-popover-content-available-height);
   overflow-y: auto;
@@ -23,6 +23,6 @@ const portal = useAppearancePortal();
   padding: 12px;
   color: var(--foreground);
   background: var(--popover);
-  box-shadow: 0 6px 24px #0002;
+  box-shadow: var(--shadow-elevated);
 }
 </style>

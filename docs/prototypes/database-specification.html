@@ -1,0 +1,1427 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据库规范 · specX 交互原型</title>
+<style>
+@font-face {
+  font-family: Geist;
+  src: url("../../apps/desktop/public/fonts/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --ink: #172638;
+  --muted: #52647a;
+  --quiet: #65778d;
+  --line: #dce5ee;
+  --paper: #fff;
+  --wash: #f4f7fa;
+  --accent: #123fca;
+  --active: #eaf0ff;
+  --rail: #111c2e;
+  --rail-text: #c4d2e3;
+  --green: #08775d;
+  --red: #ad282d;
+  --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: Geist, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+button, input, select, textarea, summary, a { outline-offset: 3px; }
+:focus-visible { outline: 2px solid #6284ff; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; }
+code, .mono { font-family: var(--mono); }
+.shell { display: grid; grid-template-columns: 234px minmax(0, 1fr); min-block-size: 100vh; }
+.sidebar { background: var(--rail); color: var(--rail-text); padding: 23px 13px 15px; display: flex; flex-direction: column; gap: 16px; min-inline-size: 0; }
+.brand { display: flex; align-items: center; gap: 10px; margin: 0 9px 9px; color: white; font-size: 25px; font-weight: 720; letter-spacing: -.08em; }
+.brand-mark { inline-size: 27px; block-size: 27px; position: relative; display: inline-grid; place-items: center; background: #3158eb; border-radius: 7px; }
+.brand-mark::before, .brand-mark::after { content: ""; position: absolute; inline-size: 15px; block-size: 2px; background: white; border-radius: 2px; transform: rotate(45deg); }
+.brand-mark::after { transform: rotate(-45deg); }
+.workspace { margin: 0 3px; padding: 10px; background: #1c2b42; border: 1px solid #2d3d55; border-radius: 8px; display: flex; gap: 9px; align-items: center; }
+.workspace small, .rail-label { font-size: 11px; color: #99aec8; }
+.workspace strong { display: block; color: #f3f6fb; font-size: 13px; }
+.avatar { display: grid; place-items: center; inline-size: 28px; block-size: 28px; background: #344c74; border-radius: 6px; color: #eef3ff; flex: none; }
+.rail-section { display: grid; gap: 4px; }
+.rail-label { display: flex; align-items: center; justify-content: space-between; padding: 0 9px 5px; }
+.rail-button { border: 0; text-align: start; background: transparent; color: inherit; border-radius: 6px; min-block-size: 33px; padding: 6px 9px; display: flex; min-inline-size: 0; align-items: center; gap: 8px; }
+.rail-button:hover { background: #223451; }
+.rail-button[aria-current] { background: #294775; color: #fff; }
+.rail-button span:last-child { overflow-wrap: anywhere; }
+.rail-static { padding: 5px 9px; display: flex; align-items: center; gap: 8px; color: #ecf1f8; font-size: 13px; }
+.indent { padding-inline-start: 20px; }
+.object { font-family: var(--mono); font-size: 11.5px; }
+.rail-input { margin: 0 4px 3px; min-inline-size: 0; inline-size: calc(100% - 8px); border: 1px solid #33445c; border-radius: 6px; background: #17253a; padding: 7px 9px; color: #f6f8fc; }
+.rail-input::placeholder { color: #a3b4cc; }
+.rail-footer { margin-block-start: auto; border-top: 1px solid #2b3b51; padding: 12px 9px 0; font-size: 11px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.icon { display: inline-grid; place-items: center; flex: none; inline-size: 16px; block-size: 16px; font-family: var(--mono); font-size: 14px; line-height: 1; font-weight: 600; color: inherit; }
+main { min-inline-size: 0; }
+.crumb { min-block-size: 51px; padding: 9px 27px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.crumb strong { color: var(--ink); overflow-wrap: anywhere; }
+.hero { padding: 23px 27px 18px; display: flex; gap: 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.hero-start, .actions, .meta, .toolbar, .panel-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hero-start { gap: 13px; min-inline-size: 0; flex-wrap: nowrap; }
+.spec-logo { display: grid; place-items: center; inline-size: 49px; block-size: 49px; flex: none; color: var(--accent); border: 1px solid #d9e4ff; background: #eef3ff; border-radius: 11px; font-size: 25px; }
+h1 { font-size: 26px; line-height: 1.35; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.meta { margin-block-start: 5px; gap: 8px; font-size: 12px; color: var(--muted); }
+.pill { display: inline-flex; gap: 6px; align-items: center; border-radius: 5px; background: var(--active); color: #264693; padding: 3px 7px; font-size: 11px; line-height: 1.35; font-weight: 650; }
+.pill.good { background: #e8f7ef; color: var(--green); }
+.pill.bad { background: #faebed; color: var(--red); }
+.dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-block-size: 34px; border: 1px solid #d5dfe9; padding: 6px 11px; border-radius: 6px; background: white; text-decoration: none; font-weight: 600; font-size: 12px; }
+.button:hover { background: #f0f4fa; }
+.button.primary { background: var(--accent); color: white; border-color: var(--accent); }
+.button.primary:hover { background: #1034a7; }
+.button.danger { background: var(--red); color: white; border-color: var(--red); }
+.button.ghost { border-color: transparent; background: transparent; }
+.button.ghost:hover { background: #eef2f8; }
+.button.compact { min-block-size: 27px; padding: 3px 7px; }
+.tabs { display: flex; align-items: end; flex-wrap: wrap; gap: 22px; padding: 0 27px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 10px 0; color: var(--muted); font-size: 13px; font-weight: 590; }
+.tabs button[aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button:hover { color: var(--accent); }
+#document-status { margin-inline-start: auto; align-self: center; color: var(--quiet); font-size: 12px; }
+.repo-bar { border-bottom: 1px solid var(--line); padding: 10px 27px; background: #f6f9ff; display: flex; gap: 9px 15px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.repo-bar code { overflow-wrap: anywhere; }
+.repo-bar .button { margin-inline-start: auto; }
+.workbench { display: grid; grid-template-columns: minmax(0, 1fr) 310px; min-block-size: clamp(650px, calc(100vh - 160px), 1100px); }
+.model-pane { min-inline-size: 0; background: #f2f6fb; }
+.toolbar { min-block-size: 48px; justify-content: space-between; padding: 7px 16px; background: white; border-bottom: 1px solid var(--line); font-size: 12px; }
+.toolbar .cluster { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.schema-label { color: #1e4378; background: #eaf1fc; padding: 4px 8px; border-radius: 5px; font: 11px var(--mono); }
+.zoom { display: flex; align-items: center; gap: 3px; }
+.zoom output { min-inline-size: 42px; text-align: center; font: 11px var(--mono); color: var(--muted); }
+.diagram-scroll { overflow: auto; min-block-size: 510px; block-size: calc(100% - 48px); background: radial-gradient(circle, #cbd8e9 1px, transparent 1.2px) 0 0 / 16px 16px, #f3f7fc; }
+.diagram-surface { position: relative; isolation: isolate; min-block-size: 100%; min-inline-size: 100%; }
+.diagram-inner { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
+.diagram-inner canvas { position: absolute; inset: 0; pointer-events: none; }
+.table-card { position: absolute; inline-size: 202px; border: 1px solid #cbd9ea; box-shadow: 0 3px 12px #23456714; border-radius: 8px; padding: 0; background: white; color: var(--ink); text-align: start; }
+.table-card[aria-pressed="true"] { border-color: #2853df; box-shadow: 0 0 0 2px #adc0ff, 0 6px 16px #18489324; }
+.table-card .table-head { display: flex; align-items: center; gap: 7px; background: #edf3fb; color: #274b79; border-bottom: 1px solid #e0e9f5; padding: 9px 10px; border-radius: 7px 7px 0 0; font-family: var(--mono); font-weight: 700; overflow-wrap: anywhere; }
+.table-card[aria-pressed="true"] .table-head { background: #2149cd; color: white; border-color: #2149cd; }
+.column-row { display: flex; align-items: center; gap: 5px; padding: 0 8px; min-block-size: 25px; border-bottom: 1px solid #edf1f6; font: 10px var(--mono); }
+.column-row:last-child { border: 0; }
+.column-row b { min-inline-size: 18px; color: #985808; font-size: 9px; }
+.column-row .kind { margin-inline-start: auto; color: #5c728e; }
+.column-row span { overflow-wrap: anywhere; min-inline-size: 0; }
+.diagram-empty { position: absolute; inset: 30px 20px auto; padding: 22px; border: 1px dashed #aebfd6; background: #fbfdff; border-radius: 9px; color: var(--muted); }
+.inspector { min-inline-size: 0; padding: 17px 15px 21px; border-inline-start: 1px solid var(--line); background: white; }
+.inspector h2 { font-size: 17px; overflow-wrap: anywhere; }
+.inspector .panel-title { justify-content: space-between; gap: 7px; }
+.inspector .section { margin-block-start: 18px; }
+.inspector h3 { font-size: 12px; }
+.section-caption { color: var(--muted); font-size: 11px; margin-block-start: 4px; }
+.field-list { margin-block-start: 7px; border: 1px solid var(--line); border-radius: 6px; }
+.data-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-block-size: 35px; padding: 5px 7px; border-top: 1px solid var(--line); font-size: 11px; }
+.data-row:first-child { border-top: 0; }
+.data-row code { font-size: 10px; overflow-wrap: anywhere; }
+.data-row .muted { margin-inline-start: auto; }
+.muted { color: var(--muted); }
+.danger-text { color: var(--red); }
+.notice { margin: 12px 16px 0; background: #fff5e6; color: #744b0d; border: 1px solid #eed3a7; padding: 9px 11px; border-radius: 6px; font-size: 12px; }
+.editor-view, .history-view { min-inline-size: 0; padding: 21px 24px; background: #f5f8fc; }
+.editor { display: block; inline-size: 100%; min-block-size: 500px; margin-block-start: 10px; padding: 16px; border: 1px solid #293a55; border-radius: 8px; background: #152237; color: #ecf3fd; font: 13px/1.65 var(--mono); tab-size: 2; resize: vertical; }
+.history-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 12px; }
+.sheet { border: 1px solid var(--line); padding: 16px; border-radius: 9px; background: white; min-inline-size: 0; }
+.sheet h2 { font-size: 15px; margin-block-end: 10px; }
+.revision { display: grid; gap: 4px; inline-size: 100%; text-align: start; border: 0; background: white; padding: 9px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.revision[aria-pressed="true"] { background: var(--active); }
+.revision small { color: var(--muted); }
+.diff { display: grid; gap: 5px; margin-block: 10px; font-size: 12px; }
+.diff-add { color: var(--green); }
+.diff-remove { color: var(--red); }
+.source-preview { max-block-size: 340px; overflow: auto; padding: 13px; border-radius: 6px; border: 1px solid var(--line); background: #f6f8fc; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 var(--mono); }
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu-panel { position: absolute; inset: calc(100% + 5px) 0 auto auto; z-index: 3; min-inline-size: 164px; border: 1px solid var(--line); border-radius: 7px; background: white; padding: 4px; box-shadow: 0 10px 30px #12325922; }
+.menu-panel button { display: block; inline-size: 100%; text-align: start; background: transparent; border: 0; padding: 8px; white-space: nowrap; font-size: 12px; border-radius: 4px; }
+.menu-panel button:hover { background: var(--active); }
+.empty-page { margin: 25px 27px; padding: 45px 24px; border: 1px dashed #b9cde7; border-radius: 10px; text-align: center; background: #f7faff; }
+.empty-page p { margin: 9px 0 15px; color: var(--muted); }
+dialog { inline-size: min(680px, calc(100% - 24px)); max-block-size: calc(100dvh - 28px); padding: 0; border: 1px solid #c0cde0; border-radius: 12px; color: var(--ink); background: white; box-shadow: 0 24px 70px #0c1a3b42; }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: #0d1a33a0; overflow: hidden; overscroll-behavior: contain; }
+dialog.narrow { inline-size: min(510px, calc(100% - 24px)); }
+.dialog-header { min-block-size: 61px; border-bottom: 1px solid var(--line); padding: 14px 19px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dialog-header h2 { font-size: 18px; }
+.dialog-content { padding: 18px 19px; }
+.dialog-footer { padding: 12px 19px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+.dialog-footer .push { margin-inline-end: auto; }
+.stepper { display: flex; flex-wrap: wrap; gap: 8px 19px; padding-block-end: 16px; font-size: 12px; color: var(--muted); }
+.stepper b { color: var(--accent); }
+.choice-grid, .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.choice { background: #f8fafd; display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: start; cursor: pointer; }
+.choice:has(input:checked) { background: #eef3ff; border-color: #5277f4; }
+.choice input { margin: 0; justify-self: start; accent-color: var(--accent); }
+.choice small { color: var(--muted); }
+.form-grid { margin-block-start: 12px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.form-grid label, .stack label { display: grid; gap: 5px; align-content: start; font-size: 12px; font-weight: 600; }
+.form-grid input, .form-grid select, .form-grid textarea, .stack input, .stack select, .stack textarea, .history-select {
+  min-inline-size: 0; inline-size: 100%; padding: 8px; border: 1px solid #ccd9e8; border-radius: 6px; background: white; font-weight: 400;
+}
+.form-grid textarea, .stack textarea { resize: vertical; font-family: var(--mono); }
+.stack { display: grid; gap: 10px; }
+.dialog-content .notice { margin: 8px 0 0; }
+.dlg-error { color: var(--red); font-size: 12px; margin-block-start: 9px; }
+.review-list, .sync-list { display: grid; gap: 7px; font-size: 12px; }
+.review-list div, .sync-list div { display: grid; grid-template-columns: minmax(85px, .42fr) minmax(0, 1fr); gap: 6px; border-bottom: 1px solid var(--line); padding: 4px 0 7px; overflow-wrap: anywhere; }
+.review-list dt, .sync-list dt { color: var(--muted); }
+.review-list dd, .sync-list dd { margin: 0; }
+.sync-attempts { margin-block: 12px; padding-inline-start: 19px; color: var(--muted); font-size: 12px; }
+.sync-attempts li { margin-block: 5px; }
+#toast { position: fixed; z-index: 6; inset: auto 20px 18px auto; max-inline-size: calc(100% - 38px); padding: 10px 14px; border-radius: 7px; background: #192b46; color: white; box-shadow: 0 7px 20px #1329474a; font-size: 13px; }
+#toast:empty { display: none; }
+@media (min-width: 981px) and (min-height: 580px) {
+  .shell { block-size: 100dvh; }
+  main, #document, .model-pane { display: flex; flex-direction: column; min-block-size: 0; }
+  #document, .workbench { flex: 1; }
+  .workbench { min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
+  .diagram-scroll { flex: 1; block-size: auto; min-block-size: 0; }
+  .sidebar, .inspector, .editor-view, .history-view { overflow: auto; }
+}
+@media (max-width: 1170px) {
+  .shell { grid-template-columns: 190px minmax(0, 1fr); }
+  .workbench { grid-template-columns: minmax(0, 1fr) 280px; }
+}
+@media (max-width: 980px) {
+  .workbench { grid-template-columns: minmax(0, 1fr); }
+  .inspector { border-inline-start: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 660px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { gap: 9px; padding: 12px; }
+  .brand { margin: 0 0 3px; }
+  .workspace, .rail-footer { display: none; }
+  #object-section > * { min-inline-size: 0; }
+  #table-list { max-block-size: 112px; overflow: auto; }
+  .rail-section { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .rail-label { inline-size: 100%; padding-block-end: 0; }
+  .rail-button { padding-block: 4px; }
+  .hero, .crumb, .repo-bar { padding-inline: 12px; }
+  .hero { padding-block: 14px; }
+  .spec-logo { inline-size: 40px; block-size: 40px; }
+  h1 { font-size: 22px; }
+  .tabs { padding-inline: 12px; gap: 14px; }
+  .editor-view, .history-view { padding: 12px; }
+  .history-grid { grid-template-columns: minmax(0, 1fr); }
+  .diagram-scroll { min-block-size: 410px; block-size: 410px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="服务导航">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>specX</div>
+    <div class="workspace"><span class="avatar" aria-hidden="true">商</span><div><small>工作区</small><strong>电商平台</strong></div></div>
+    <nav class="rail-section" aria-label="订单服务的规范">
+      <div class="rail-label">服务目录<button type="button" class="rail-button" data-action="new" aria-label="新建规范">＋</button></div>
+      <div class="rail-static"><span aria-hidden="true">▾</span>订单服务</div>
+      <div id="spec-list" class="rail-section indent"></div>
+    </nav>
+    <section class="rail-section" id="object-section" aria-label="数据库对象">
+      <div class="rail-label">数据库对象</div>
+      <input class="rail-input" id="table-search" type="search" aria-label="搜索表和枚举" placeholder="搜索表和枚举">
+      <div class="rail-section" id="table-list"></div>
+    </section>
+    <div class="rail-footer"><span>交互原型 · 示例数据</span><a href="../architecture/database-specification-design.md">技术方案 ↗</a></div>
+  </aside>
+  <main id="main">
+    <div class="crumb"><span>电商平台</span><span aria-hidden="true">/</span><span>订单服务</span><span aria-hidden="true">/</span><strong id="crumb-name"></strong></div>
+    <div id="document">
+      <header class="hero">
+        <div class="hero-start">
+          <div class="spec-logo" aria-hidden="true">▤</div>
+          <div><h1 id="spec-name"></h1><div class="meta" id="spec-meta"></div></div>
+        </div>
+        <div class="actions" id="spec-actions"></div>
+      </header>
+      <div class="repo-bar" id="repo-bar" hidden></div>
+      <nav class="tabs" aria-label="数据库规范视图">
+        <button type="button" data-action="view" data-value="diagram">关系图</button>
+        <button type="button" data-action="view" data-value="source">DBML 源码</button>
+        <button type="button" data-action="view" data-value="history">修订历史</button>
+        <span id="document-status" role="status"></span>
+      </nav>
+      <div class="workbench">
+        <section class="model-pane" id="diagram-view" aria-label="关系图">
+          <div class="toolbar">
+            <div class="cluster" id="diagram-tools"></div>
+            <div class="zoom">
+              <button class="button compact" type="button" data-action="zoom" data-value="-1" aria-label="缩小">−</button>
+              <output id="zoom-label">100%</output>
+              <button class="button compact" type="button" data-action="zoom" data-value="1" aria-label="放大">+</button>
+              <button class="button compact" type="button" data-action="fit">适应宽度</button>
+            </div>
+          </div>
+          <p class="notice" id="graph-warning" hidden></p>
+          <div class="diagram-scroll" id="diagram-scroll" tabindex="0" aria-label="可滚动的表关系画布">
+            <div class="diagram-surface" id="diagram-surface"><div id="diagram-inner" class="diagram-inner"></div></div>
+          </div>
+        </section>
+        <section class="editor-view" id="source-view" aria-label="DBML 源码" hidden>
+          <div class="panel-title"><h2>DBML 源码</h2><span class="pill" id="source-mode"></span></div>
+          <textarea class="editor" id="dbml-editor" aria-label="DBML 源码编辑器" spellcheck="false"></textarea>
+          <p class="notice" id="source-diagnostics" role="status" hidden></p>
+        </section>
+        <section class="history-view" id="history-view" aria-label="修订历史" hidden></section>
+        <aside class="inspector" id="inspector" aria-label="对象详情"></aside>
+      </div>
+    </div>
+    <section id="empty-page" class="empty-page" hidden>
+      <h1>订单服务</h1><p>创建数据库规范，开始维护表结构和关系。</p>
+      <button class="button primary" type="button" data-action="new">＋ 新建规范</button>
+    </section>
+  </main>
+</div>
+<dialog id="modal" aria-labelledby="modal-title">
+  <form id="modal-form">
+    <header class="dialog-header"><h2 id="modal-title"></h2><button class="button ghost" type="button" data-action="close" aria-label="关闭">×</button></header>
+    <div class="dialog-content" id="modal-body"></div>
+    <footer class="dialog-footer" id="modal-footer"></footer>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const storageKey = "specx-dbml-prototype-v1";
+const example = [
+  "Project commerce {", "  database_type: 'PostgreSQL'", "}", "",
+  "Enum order_status {", "  pending", "  paid", "  shipped", "}", "",
+  "Table customers {", "  id bigint [pk]", "  email varchar(255) [not null, unique]", "  display_name varchar(120)", "  created_at timestamp [not null]", "}", "",
+  "Table orders {", "  id bigint [pk]", "  customer_id bigint [not null]", "  status order_status [not null, default: 'pending']", "  total decimal(12,2) [not null]", "  created_at timestamp [not null]", "  indexes {", "    customer_id [name: 'idx_orders_customer']", "  }", "}", "",
+  "Table order_items {", "  id bigint [pk]", "  order_id bigint [not null]", "  product_id bigint [not null]", "  quantity int [not null]", "  unit_price decimal(12,2) [not null]", "}", "",
+  "Table products {", "  id bigint [pk]", "  sku varchar(48) [unique, not null]", "  name varchar(120) [not null]", "  price decimal(12,2) [not null]", "}", "",
+  "Ref: orders.customer_id > customers.id", "Ref: order_items.order_id > orders.id", "Ref: order_items.product_id > products.id", "",
+].join("\n");
+const older = example.replace("  total decimal(12,2) [not null]\n", "");
+const initial = "Project model {\n  database_type: 'PostgreSQL'\n}\n";
+const paths = ["database/commerce.dbml", "database/archive/orders.dbml"];
+const repo = "commerce/order-service";
+const refs = { branch: ["main", "develop"], tag: ["v1.4.0", "v1.3.0"] };
+const namePattern = "[A-Za-z_][\\w]*(?:\\.[A-Za-z_][\\w]*)?";
+const columnPattern = new RegExp("^([A-Za-z_]\\w*)\\s+([^\\s\\[]+)(?:\\s+\\[(.*)\\])?$");
+const blockPattern = new RegExp("^(Project|Table|Enum)\\s+(" + namePattern + ")\\s*\\{$");
+const refPattern = new RegExp("^Ref:\\s*(" + namePattern + "\\.\\w+)\\s*(<>|[<>-])\\s*(" + namePattern + "\\.\\w+)(?:\\s+\\[(.*)\\])?$");
+const blankLine = (line) => !line || line.startsWith("//");
+const modeName = (mode) => mode === "repository" ? "仓库托管" : "平台自托管";
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]
+));
+
+function parse(source) {
+  const lines = source.split(/\r?\n/);
+  const model = { lines, tables: [], enums: [], relations: [], errors: [] };
+  const fail = (index, message) => model.errors.push(`第 ${index + 1} 行 · ${message}`);
+  let block = null;
+  let section = null;
+  lines.forEach((rawLine, index) => {
+    const line = rawLine.trim();
+    if (blankLine(line)) return;
+    if (section) {
+      if (line === "}") {
+        section.end = index;
+        section = null;
+      } else {
+        section.entries.push({ value: line, line: index });
+      }
+      return;
+    }
+    if (block) {
+      if (line === "}") {
+        block.end = index;
+        block = null;
+      } else if (block.kind === "Table" && /^(indexes|checks)\s*\{$/.test(line)) {
+        const key = line.startsWith("indexes") ? "indexes" : "checks";
+        section = { start: index, end: null, entries: [] };
+        block[key] = section;
+      } else if (block.kind === "Table") {
+        const match = line.match(columnPattern);
+        if (!match) return fail(index, "字段应包含名称、类型和可选设置。");
+        const [, name, type, settings = ""] = match;
+        if (block.columns.some((field) => field.name === name)) fail(index, `字段 ${name} 已存在。`);
+        block.columns.push({ name, type, settings, line: index });
+      } else if (block.kind === "Enum") {
+        const name = line.match(/^[A-Za-z_]\w*$/)?.[0];
+        if (!name || block.values.includes(name)) return fail(index, "枚举值应是唯一标识符。");
+        block.values.push(name);
+      } else if (!/^\w+\s*:\s*\S/.test(line)) {
+        fail(index, "项目设置缺少键或值。");
+      }
+      return;
+    }
+    const match = line.match(blockPattern);
+    if (match) {
+      const [, kind, name] = match;
+      block = { kind, name, start: index, end: null, columns: [], values: [] };
+      if (kind !== "Project") {
+        const objects = kind === "Table" ? model.tables : model.enums;
+        if (objects.some((item) => qualified(item.name) === qualified(name))) fail(index, `对象 ${name} 已存在。`);
+        objects.push(block);
+      }
+    } else if (line.startsWith("Ref:")) {
+      const relation = line.match(refPattern);
+      if (!relation) return fail(index, "关系应包含起点字段、基数和终点字段。");
+      const [, from, operator, to, settings = ""] = relation;
+      model.relations.push({ from, to, operator, settings, line: index });
+    } else {
+      fail(index, "无法读取此定义。原型支持示例中的 DBML 语法。");
+    }
+  });
+  if (block) fail(section?.start ?? block.start, "缺少右花括号。");
+  if (!source.trim()) fail(0, "请输入 DBML。");
+  for (const relation of model.relations) {
+    for (const endpoint of [relation.from, relation.to]) {
+      const [table, field] = splitEndpoint(endpoint);
+      if (!model.tables.find((item) => qualified(item.name) === qualified(table))?.columns.some((item) => item.name === field)) {
+        fail(relation.line, `找不到关系字段 ${endpoint}。`);
+      }
+    }
+  }
+  return model;
+}
+
+function qualified(name) {
+  return name.includes(".") ? name : `public.${name}`;
+}
+
+function splitEndpoint(endpoint) {
+  const index = endpoint.lastIndexOf(".");
+  return [endpoint.slice(0, index), endpoint.slice(index + 1)];
+}
+
+function relationTouches(relation, table, column) {
+  return [relation.from, relation.to].some((endpoint) => {
+    const [target, field] = splitEndpoint(endpoint);
+    return qualified(target) === qualified(table) && (!column || column === field);
+  });
+}
+
+function rowButton(action, value, text, kind = "ghost compact") {
+  return `<button type="button" class="button ${kind}" data-action="${action}" data-value="${escapeHtml(value)}">${text}</button>`;
+}
+
+function icon(glyph) {
+  return `<span class="icon" aria-hidden="true">${glyph}</span>`;
+}
+
+function revision(number, content, label, commit = "") {
+  return { number, content, label, commit, date: new Date().toISOString() };
+}
+
+const seed = {
+  current: "orders",
+  specs: [
+    { id: "orders", title: "订单数据库", mode: "specx", revisions: [
+      revision(3, example, "补充订单金额"), revision(2, older, "更新订单结构"), revision(1, initial, "创建规范"),
+    ] },
+    { id: "repo-orders", title: "commerce", mode: "repository", source: { kind: "branch", ref: "main", path: paths[0], commit: "7fc21b9", remoteVersion: 1 }, revisions: [
+      revision(2, example, "同步分支 main", "7fc21b9"), revision(1, older, "首次同步", "39aaef2"),
+    ], lastSuccess: new Date().toISOString() },
+  ],
+};
+
+let state;
+try {
+  const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
+  state = stored && Array.isArray(stored.specs) ? stored : seed;
+} catch {
+  state = seed;
+}
+
+let drafts = new Map();
+let spec;
+let view = "diagram";
+let selectedTable = "orders";
+let selectedEnum = "";
+let selectedRevision = 0;
+let zoom = 100;
+let gridWidth = 680;
+let graph = null;
+let validation = null;
+let dialogSubmit = null;
+let dialogChange = null;
+let wizard = null;
+let toastTimer;
+
+function persist() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    // The prototype also works with in-memory state when storage is disabled.
+  }
+}
+
+function notify(message) {
+  $("toast").textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").textContent = ""; }, 3000);
+}
+
+function contents() {
+  return drafts.get(spec.id) ?? spec.revisions[0].content;
+}
+
+function dirty() {
+  return spec && contents() !== spec.revisions[0].content;
+}
+
+function editable() {
+  return spec?.mode === "specx";
+}
+
+function canEditModel() {
+  return editable() && validation && !validation.errors.length;
+}
+
+function selectSpec(id) {
+  state.current = id;
+  spec = state.specs.find((item) => item.id === id);
+  view = "diagram";
+  selectedTable = "orders";
+  selectedEnum = "";
+  selectedRevision = 0;
+  zoom = 100;
+  graph = null;
+  $("table-search").value = "";
+  $("diagram-scroll").scrollTo(0, 0);
+  persist();
+  render();
+}
+
+function captureValidation() {
+  validation = parse(contents());
+  if (!validation.errors.length) graph = validation;
+  if (!graph) graph = parse(spec.revisions[0].content);
+  if (!graph.tables.find((table) => table.name === selectedTable)) selectedTable = graph.tables[0]?.name || "";
+  if (!graph.enums.find((item) => item.name === selectedEnum)) selectedEnum = "";
+}
+
+function render() {
+  $("spec-list").innerHTML = state.specs.map((item) => `
+    <button type="button" class="rail-button" data-action="open" data-value="${escapeHtml(item.id)}" ${item.id === spec?.id ? 'aria-current="page"' : ""}>
+      ${icon(item.mode === "repository" ? "⑂" : "▤")}<span>${escapeHtml(item.title)}</span>
+    </button>`).join("");
+  $("document").hidden = !spec;
+  $("empty-page").hidden = Boolean(spec);
+  $("object-section").hidden = !spec;
+  $("crumb-name").textContent = spec?.title || "规范目录";
+  if (!spec) return;
+
+  captureValidation();
+  $("spec-name").textContent = spec.title;
+  $("spec-meta").innerHTML = `<span class="pill">DBML</span><span>${modeName(spec.mode)}</span><span aria-hidden="true">·</span><span>修订 v${spec.revisions[0].number}</span>`;
+  renderActions();
+  renderRepository();
+  renderObjectList();
+  document.querySelectorAll('[data-action="view"]').forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.value === view)));
+  ["diagram", "source", "history"].forEach((name) => { $(`${name}-view`).hidden = name !== view; });
+  if (view === "history") renderHistory();
+  if (view === "source") {
+    $("source-mode").textContent = editable() ? "可编辑" : "只读";
+    $("dbml-editor").readOnly = !editable();
+    if ($("dbml-editor").value !== contents()) $("dbml-editor").value = contents();
+  }
+  if (view === "diagram") renderGraph();
+  renderDiagnostics();
+  renderInspector();
+}
+
+function renderActions() {
+  const management = [
+    editable() ? ["rename", "重命名"] : ["binding", "修改来源"],
+    ["copy", "复制为平台规范"],
+    ["export", "导出 .dbml"],
+    editable() ? ["delete", "删除规范"] : ["detach", "解除绑定并转为自托管"],
+  ];
+  $("spec-actions").innerHTML = `
+    <button class="button" type="button" data-action="new">＋ 新建规范</button>
+    <details class="menu"><summary class="button">管理 ▾</summary><div class="menu-panel">
+      ${management.map(([action, label]) => rowButton(action, "", label)).join("")}
+    </div></details>
+    ${editable() ? '<button id="save" class="button primary" type="button" data-action="save">保存修订</button>' : rowButton("sync", "", "↻ 立即同步", "primary")}
+  `;
+}
+
+function renderRepository() {
+  const bar = $("repo-bar");
+  bar.hidden = editable();
+  if (bar.hidden) return;
+  const source = spec.source;
+  const result = spec.syncResult || "已同步";
+  const failed = spec.syncFailed;
+  bar.innerHTML = `
+    <span class="pill ${failed ? "bad" : "good"}"><span class="dot"></span>${escapeHtml(result)}</span>
+    <code>${repo}</code><code>${source.kind === "branch" ? "分支" : "标签"} ${escapeHtml(source.ref)}</code>
+    <code>${escapeHtml(source.path)}</code><span class="muted">上次成功</span><code>${escapeHtml(source.commit)}</code>
+    ${rowButton("sync-status", "", "同步记录", "compact")}`;
+}
+
+function renderObjectList() {
+  const search = $("table-search").value.trim().toLowerCase();
+  const objects = [...graph.tables, ...graph.enums].filter((item) => qualified(item.name).toLowerCase().includes(search));
+  const schemas = [...new Set(objects.map((item) => qualified(item.name).split(".")[0]))];
+  $("table-list").innerHTML = schemas.map((schema) => `
+    <div class="rail-static">${icon("▾")}<code>${escapeHtml(schema)}</code></div>
+    ${objects.filter((item) => qualified(item.name).startsWith(`${schema}.`)).map((item) => `
+      <button type="button" class="rail-button indent object" data-action="${item.kind === "Enum" ? "enum-select" : "table-select"}" data-value="${escapeHtml(item.name)}"
+        ${item.name === (item.kind === "Enum" ? selectedEnum : selectedEnum ? "" : selectedTable) ? 'aria-current="true"' : ""}>
+        ${icon(item.kind === "Enum" ? "◇" : "▤")}<span>${escapeHtml(item.name.split(".").at(-1))}</span>
+      </button>`).join("")}
+  `).join("") || '<span class="rail-static">没有匹配对象</span>';
+}
+
+function renderDiagnostics() {
+  const invalid = validation.errors.length > 0;
+  const save = $("save");
+  if (save) save.disabled = !dirty() || invalid;
+  $("document-status").textContent = invalid ? `${validation.errors.length} 项语法问题` : dirty() ? "有未保存改动" : "已保存";
+  $("source-diagnostics").hidden = !invalid;
+  $("source-diagnostics").textContent = validation.errors[0] ?? "";
+  $("graph-warning").hidden = !invalid;
+  $("graph-warning").textContent = "源码存在语法问题，关系图显示最近一次有效预览。";
+}
+
+function columnMark(table, column) {
+  if (/\bpk\b/i.test(column.settings)) return "PK";
+  if (graph.relations.some((relation) => relationTouches(relation, table.name, column.name))) return "FK";
+  return "";
+}
+
+function renderGraph() {
+  const work = $("diagram-inner");
+  const tables = graph.tables;
+  const schemas = new Set(tables.map((table) => qualified(table.name).split(".")[0]));
+  $("diagram-tools").innerHTML = `
+    <span class="schema-label">${schemas.size === 1 ? escapeHtml([...schemas][0]) : `${schemas.size} 个 Schema`}</span>
+    <span class="muted">${tables.length} 张表 · ${graph.relations.length} 条关系</span>
+    ${canEditModel() ? rowButton("table-edit", "", "+ 新建表", "compact") + rowButton("enum-edit", "", "+ 枚举", "compact") : ""}
+  `;
+  const preferred = ["customers", "orders", "order_items", "products"];
+  const ordered = [...tables].sort((a, b) => {
+    const rank = (item) => preferred.includes(item.name) ? preferred.indexOf(item.name) : preferred.length;
+    return rank(a) - rank(b);
+  });
+  const positions = new Map();
+  const gap = 43;
+  const cardWidth = 202;
+  const maxColumns = ordered.length >= 3 ? 3 : Math.max(ordered.length, 1);
+  gridWidth = 48 + maxColumns * cardWidth + (maxColumns - 1) * gap;
+  let height = 45;
+  for (let row = 0; row * maxColumns < ordered.length; row++) {
+    const group = ordered.slice(row * maxColumns, (row + 1) * maxColumns);
+    const rowHeight = Math.max(...group.map((table) => Math.max(1, table.columns.length))) * 25 + 40;
+    group.forEach((table, index) => {
+      const position = { x: 24 + index * (cardWidth + gap), y: height + (index === 1 ? 16 : 0), table };
+      if (table.name === "products" && row === 1 && group.length === 1) position.x += 2 * (cardWidth + gap);
+      positions.set(qualified(table.name), position);
+    });
+    height += rowHeight + 69;
+  }
+  const gridHeight = Math.max(480, height);
+  const scale = zoom / 100;
+  if (!tables.length) {
+    work.innerHTML = '<p class="diagram-empty">模型暂无数据表。可以新建表，或在 DBML 源码中添加定义。</p>';
+    work.style.inlineSize = "100%";
+    $("diagram-surface").style.minInlineSize = "100%";
+    $("diagram-surface").style.minBlockSize = "100%";
+  } else {
+    $("diagram-surface").style.minInlineSize = `max(100%, ${gridWidth * scale}px)`;
+    $("diagram-surface").style.minBlockSize = `max(100%, ${gridHeight * scale}px)`;
+    work.style.inlineSize = `${gridWidth}px`;
+    work.style.blockSize = `${gridHeight}px`;
+    const canvasScale = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+    work.innerHTML = `<canvas id="edges" width="${gridWidth * canvasScale}" height="${gridHeight * canvasScale}" style="width:${gridWidth}px;height:${gridHeight}px" aria-hidden="true"></canvas>` +
+      [...positions.values()].map(({ x, y, table }) => `
+        <button type="button" class="table-card" data-action="table-select" data-value="${escapeHtml(table.name)}" aria-pressed="${table.name === selectedTable && !selectedEnum}" style="left:${x}px;top:${y}px">
+          <span class="table-head">${icon("▤")}${escapeHtml(table.name)}</span>
+          ${table.columns.map((field) => `<span class="column-row"><b>${columnMark(table, field)}</b><span>${escapeHtml(field.name)}</span><span class="kind">${escapeHtml(field.type)}</span></span>`).join("")}
+        </button>
+      `).join("");
+    const context = $("edges").getContext("2d");
+    context.scale(canvasScale, canvasScale);
+    for (const relation of graph.relations) drawRelation(context, relation, positions, cardWidth);
+  }
+  work.style.transform = tables.length ? `scale(${scale})` : "none";
+  $("zoom-label").value = `${zoom}%`;
+}
+
+function drawRelation(context, relation, positions, width) {
+  const [fromName, fromField] = splitEndpoint(relation.from);
+  const [toName, toField] = splitEndpoint(relation.to);
+  const from = positions.get(qualified(fromName));
+  const to = positions.get(qualified(toName));
+  if (!from || !to) return;
+  const startY = from.y + 47 + from.table.columns.findIndex((item) => item.name === fromField) * 25;
+  const endY = to.y + 47 + to.table.columns.findIndex((item) => item.name === toField) * 25;
+  const direction = to.x >= from.x ? 1 : -1;
+  const startX = from.x + (direction === 1 ? width : 0);
+  const endX = to.x + (direction === -1 || from.x === to.x ? width : 0);
+  const middle = from.x === to.x ? startX + 14 : (startX + endX) / 2;
+  const selected = [from.table.name, to.table.name].includes(selectedTable) && !selectedEnum;
+  context.strokeStyle = selected ? "#305cdf" : "#7b94b7";
+  context.fillStyle = context.strokeStyle;
+  context.lineWidth = selected ? 2 : 1.5;
+  context.beginPath();
+  context.moveTo(startX, startY);
+  context.lineTo(middle, startY);
+  context.lineTo(middle, endY);
+  context.lineTo(endX, endY);
+  context.stroke();
+  for (const [x, y] of [[startX, startY], [endX, endY]]) {
+    context.beginPath();
+    context.arc(x, y, 3.3, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+
+function fieldSection(title, addAction, rows) {
+  return `<section class="section"><div class="panel-title"><h3>${title}</h3>
+    ${canEditModel() ? rowButton(addAction, "", "+ 添加") : ""}</div>
+    <div class="field-list">${rows.join("") || '<div class="data-row muted">暂无</div>'}</div></section>`;
+}
+
+function editButtons(action, index) {
+  return canEditModel() ? rowButton(`${action}-edit`, index, "编辑") + rowButton(`${action}-delete`, index, "删除", "ghost compact danger-text") : "";
+}
+
+function renderInspector() {
+  const inspector = $("inspector");
+  const item = graph.enums.find((entry) => entry.name === selectedEnum);
+  if (item) {
+    inspector.innerHTML = `<div class="panel-title"><h2><code>${escapeHtml(item.name)}</code></h2><span class="pill">枚举</span></div>
+      <div class="field-list">${item.values.map((value) => `<div class="data-row"><code>${escapeHtml(value)}</code></div>`).join("")}</div>
+      <div class="section actions">${canEditModel() ? rowButton("enum-edit", item.name, "编辑枚举", "compact") + rowButton("enum-delete", item.name, "删除枚举", "compact danger-text") : ""}</div>`;
+    return;
+  }
+  const table = selected();
+  if (!table) {
+    inspector.innerHTML = '<h2>对象详情</h2><p class="section-caption">选择表或枚举查看定义。</p>';
+    return;
+  }
+  const relations = graph.relations.map((item, index) => ({ ...item, index })).filter((item) => relationTouches(item, table.name));
+  inspector.innerHTML = `<div class="panel-title"><h2><code>${escapeHtml(table.name)}</code></h2><span class="pill">表</span></div>
+    <p class="section-caption"><code>${escapeHtml(qualified(table.name))}</code></p>
+    <div class="section actions">${canEditModel() ? rowButton("table-edit", table.name, "编辑表", "compact") + rowButton("table-delete", table.name, "删除表", "compact danger-text") : ""}</div>
+    ${fieldSection(`字段 · ${table.columns.length}`, "column-edit", table.columns.map((column, index) => `
+      <div class="data-row"><code>${escapeHtml(column.name)}</code>
+      ${columnMark(table, column) ? `<span class="pill">${columnMark(table, column)}</span>` : ""}
+      <code class="muted">${escapeHtml(column.type)}</code>${editButtons("column", index)}</div>`))}
+    ${fieldSection("索引", "indexes-edit", sectionRows(table.indexes, "indexes"))}
+    ${fieldSection("检查约束", "checks-edit", sectionRows(table.checks, "checks"))}
+    ${fieldSection(`关系 · ${relations.length}`, "relation-edit", relations.map((relation) => `
+      <div class="data-row"><code>${escapeHtml(relation.from)} ${escapeHtml(relation.operator)} ${escapeHtml(relation.to)}</code>
+      ${editButtons("relation", relation.index)}</div>`))}
+  `;
+}
+
+function sectionRows(section, action) {
+  return (section?.entries || []).map((entry, index) => `<div class="data-row"><code>${escapeHtml(entry.value)}</code>${editButtons(action, index)}</div>`);
+}
+
+function selected() {
+  return graph.tables.find((item) => item.name === selectedTable);
+}
+
+function renderHistory() {
+  const shown = spec.revisions[selectedRevision] || spec.revisions[0];
+  const current = spec.revisions[0];
+  const before = new Set(parse(shown.content).tables.flatMap((item) => [
+    qualified(item.name), ...item.columns.map((field) => `${qualified(item.name)}.${field.name}`),
+  ]));
+  const after = new Set(parse(current.content).tables.flatMap((item) => [
+    qualified(item.name), ...item.columns.map((field) => `${qualified(item.name)}.${field.name}`),
+  ]));
+  const additions = [...after].filter((item) => !before.has(item));
+  const removals = [...before].filter((item) => !after.has(item));
+  const diff = [
+    ...additions.map((value) => `<code class="diff-add">+ ${escapeHtml(value)}</code>`),
+    ...removals.map((value) => `<code class="diff-remove">− ${escapeHtml(value)}</code>`),
+  ].join("");
+  $("history-view").innerHTML = `<div class="history-grid">
+    <section class="sheet"><h2>修订历史</h2>
+    ${spec.revisions.map((entry, index) => `<button class="revision" type="button" data-action="revision" data-value="${index}" aria-pressed="${index === selectedRevision}">
+      <strong>v${entry.number} · ${escapeHtml(entry.label)}</strong>
+      <small>${escapeHtml(formatDate(entry.date))} ${entry.commit ? "· " + escapeHtml(entry.commit) : ""}</small>
+    </button>`).join("")}</section>
+    <section class="sheet"><div class="panel-title"><h2>修订 v${shown.number}</h2>
+      ${rowButton("export-version", selectedRevision, "导出", "compact")}
+      ${rowButton("copy-version", selectedRevision, "复制", "compact")}
+      ${editable() && selectedRevision ? rowButton("restore", selectedRevision, "恢复此修订", "compact") : ""}
+    </div>
+    <p class="section-caption">${shown.number === current.number ? "当前已保存版本" : `v${shown.number} → v${current.number} 的表与字段变化`}</p>
+    <div class="diff">${diff || (shown.number === current.number ? "" : "<span class='muted'>表和字段的名称集合相同。</span>")}</div>
+    <pre class="source-preview">${escapeHtml(shown.content)}</pre></section></div>`;
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" }) : "—";
+}
+
+function openDialog(title, body, footer, submit, options = {}) {
+  $("modal-title").textContent = title;
+  $("modal-body").innerHTML = body;
+  $("modal-footer").innerHTML = footer;
+  $("modal").classList.toggle("narrow", Boolean(options.narrow));
+  dialogSubmit = submit;
+  dialogChange = options.change ?? null;
+  const focus = $("modal").querySelector("[autofocus]");
+  if (!$("modal").open) $("modal").showModal();
+  else focus?.focus();
+}
+
+function closeDialog() {
+  $("modal").close();
+}
+
+function showDialogError(message) {
+  let target = $("modal-body").querySelector(".dlg-error");
+  if (!target) {
+    target = document.createElement("p");
+    target.className = "dlg-error";
+    target.setAttribute("role", "alert");
+    $("modal-body").append(target);
+  }
+  target.textContent = message;
+}
+
+function buttons(label, danger = false) {
+  return `<button type="button" class="button" data-action="close" ${danger ? "autofocus" : ""}>取消</button>
+    <button class="button ${danger ? "danger" : "primary"}" type="submit">${label}</button>`;
+}
+
+function formDialog(title, body, submit, label = "应用到草稿") {
+  openDialog(title, `<div class="stack">${body}</div>`, buttons(label), (data) => {
+    const error = submit(data);
+    if (error) showDialogError(error);
+    else closeDialog();
+  }, { narrow: true });
+}
+
+function ask(title, message, label, confirm, danger = false) {
+  openDialog(title, `<p>${escapeHtml(message)}</p>`, buttons(label, danger), () => {
+    closeDialog();
+    confirm();
+  }, { narrow: true });
+}
+
+function field(label, name, value = "", options = {}) {
+  return `<label>${label}<input name="${name}" value="${escapeHtml(value)}"
+    ${options.required === false ? "" : "required"} ${options.autofocus ? "autofocus" : ""}
+    ${options.placeholder ? `placeholder="${escapeHtml(options.placeholder)}"` : ""}></label>`;
+}
+
+function textArea(label, name, value) {
+  return `<label>${label}<textarea name="${name}" rows="4" required>${escapeHtml(value)}</textarea></label>`;
+}
+
+function selectField(label, name, options, value) {
+  return `<label>${label}<select name="${name}">${options.map(([id, name]) => (
+    `<option value="${escapeHtml(id)}" ${id === value ? "selected" : ""}>${escapeHtml(name)}</option>`
+  )).join("")}</select></label>`;
+}
+
+function replaceRanges(replacements) {
+  const lines = [...validation.lines];
+  for (const [start, count, inserted] of replacements.sort((a, b) => b[0] - a[0])) lines.splice(start, count, ...inserted);
+  if (lines.every((line) => blankLine(line.trim()))) lines.push(initial);
+  return applyDraft(lines.join("\n"));
+}
+
+function applyDraft(content) {
+  const checked = parse(content);
+  if (checked.errors.length) return checked.errors[0];
+  drafts.set(spec.id, content);
+  render();
+  return "";
+}
+
+function confirmPatch(error) {
+  if (error) notify(error);
+}
+
+function tableEditor(name) {
+  const table = name && selected();
+  formDialog(table ? "编辑表" : "新建表", field("表名或 Schema.表名", "name", name, { autofocus: true, placeholder: "public.shipments" }), (data) => {
+    const next = data.get("name").trim();
+    if (!new RegExp("^" + namePattern + "$").test(next)) return "请输入有效的表名。";
+    if (!table) {
+      const error = applyDraft(`${contents().trimEnd()}\n\nTable ${next} {\n  id bigint [pk]\n}\n`);
+      if (!error) selectObject(next);
+      return error;
+    }
+    const updates = [[table.start, 1, [`Table ${next} {`]]];
+    const map = (endpoint) => qualified(splitEndpoint(endpoint)[0]) === qualified(name) ? `${next}.${splitEndpoint(endpoint)[1]}` : endpoint;
+    for (const relation of validation.relations.filter((item) => relationTouches(item, name))) {
+      updates.push([relation.line, 1, [relationText(map(relation.from), relation.operator, map(relation.to), relation.settings)]]);
+    }
+    const error = replaceRanges(updates);
+    if (!error) selectObject(next);
+    return error;
+  });
+}
+
+function deleteTable(name) {
+  const table = selected();
+  const relations = validation.relations.filter((item) => relationTouches(item, name));
+  ask("删除表", `从草稿删除 ${name}、表内定义和 ${relations.length} 条关联关系。`, "删除表", () => {
+    confirmPatch(replaceRanges([[table.start, table.end - table.start + 1, []], ...relations.map((item) => [item.line, 1, []])]));
+  }, true);
+}
+
+function selectObject(name, isEnum = false) {
+  selectedEnum = isEnum ? name : "";
+  if (!isEnum) selectedTable = name;
+  render();
+}
+
+function columnEditor(value) {
+  const table = selected();
+  const column = value === "" ? null : table.columns[Number(value)];
+  formDialog(column ? "编辑字段" : "添加字段",
+    field("字段名", "name", column?.name, { autofocus: true }) +
+    field("类型", "type", column?.type || "varchar(120)") +
+    field("DBML 设置", "settings", column?.settings || "", { required: false, placeholder: "not null, unique" }),
+    (data) => {
+      const name = data.get("name").trim();
+      const type = data.get("type").trim();
+      const settings = data.get("settings").trim();
+      const line = `  ${name} ${type}${settings ? ` [${settings}]` : ""}`;
+      if (!column) return replaceRanges([[table.indexes?.start ?? table.checks?.start ?? table.end, 0, [line]]]);
+      if (column.name !== name && dependentDefinitions(table, column.name)) return "字段被索引或约束引用，请先在源码中调整定义。";
+      const updates = [[column.line, 1, [line]]];
+      const map = (endpoint) => {
+        const [target, field] = splitEndpoint(endpoint);
+        return qualified(target) === qualified(table.name) && field === column.name ? `${target}.${name}` : endpoint;
+      };
+      for (const relation of validation.relations.filter((item) => relationTouches(item, table.name, column.name))) {
+        updates.push([relation.line, 1, [relationText(map(relation.from), relation.operator, map(relation.to), relation.settings)]]);
+      }
+      return replaceRanges(updates);
+    });
+}
+
+function dependentDefinitions(table, name) {
+  return [...(table.indexes?.entries || []), ...(table.checks?.entries || [])].some((item) => new RegExp(`\\\\b${name}\\\\b`).test(item.value));
+}
+
+function deleteColumn(value) {
+  const table = selected();
+  const column = table.columns[Number(value)];
+  if (dependentDefinitions(table, column.name)) {
+    notify("字段被索引或约束引用，请先在源码中调整定义。");
+    return;
+  }
+  const relations = validation.relations.filter((item) => relationTouches(item, table.name, column.name));
+  ask("删除字段", `从草稿删除 ${column.name} 和 ${relations.length} 条关联关系。`, "删除字段", () => {
+    confirmPatch(replaceRanges([[column.line, 1, []], ...relations.map((item) => [item.line, 1, []])]));
+  }, true);
+}
+
+function detailEditor(kind, value) {
+  const table = selected();
+  const section = table[kind];
+  const entry = value === "" ? null : section?.entries[Number(value)];
+  const label = kind === "indexes" ? "索引" : "检查约束";
+  formDialog(`${entry ? "编辑" : "添加"}${label}`, field("DBML 定义", "definition", entry?.value || "", {
+    autofocus: true, placeholder: kind === "indexes" ? "(customer_id, created_at) [unique]" : "price > 0",
+  }), (data) => {
+    const definition = data.get("definition").trim();
+    if (!definition || definition.includes("{") || definition.includes("}")) return "请输入一行 DBML 定义。";
+    const line = `    ${definition}`;
+    if (entry) return replaceRanges([[entry.line, 1, [line]]]);
+    if (section) return replaceRanges([[section.end, 0, [line]]]);
+    return replaceRanges([[table.end, 0, [`  ${kind} {`, line, "  }"]]]);
+  });
+}
+
+function deleteDetail(kind, value) {
+  const section = selected()[kind];
+  const entry = section.entries[Number(value)];
+  const label = kind === "indexes" ? "索引" : "检查约束";
+  ask(`删除${label}`, `从草稿删除 ${entry.value}。`, `删除${label}`, () => {
+    const range = section.entries.length > 1 ? [entry.line, 1, []] : [section.start, section.end - section.start + 1, []];
+    confirmPatch(replaceRanges([range]));
+  }, true);
+}
+
+function relationText(from, operator, to, settings) {
+  return `Ref: ${from} ${operator} ${to}${settings ? ` [${settings}]` : ""}`;
+}
+
+function relationEditor(value) {
+  const item = value === "" ? null : validation.relations[Number(value)];
+  const fromTable = selected();
+  const fields = validation.tables.flatMap((table) => table.columns.map((column) => `${table.name}.${column.name}`));
+  const options = fields.map((name) => [name, name]);
+  const operators = [[">", "多对一  >"], ["<", "一对多  <"], ["-", "一对一  -"], ["<>", "多对多  <>"]];
+  if (fields.length < 2) return notify("先创建至少两个字段再添加关系。");
+  formDialog(item ? "编辑关系" : "添加关系",
+    selectField("起点字段", "from", options, item?.from || `${fromTable.name}.${fromTable.columns[0]?.name}`) +
+    selectField("基数", "operator", operators, item?.operator || ">") +
+    selectField("终点字段", "to", options, item?.to) +
+    field("更新或删除规则", "settings", item?.settings || "", { required: false, placeholder: "delete: cascade" }),
+    (data) => {
+      if (data.get("from") === data.get("to")) return "请选择不同的关系字段。";
+      const line = relationText(data.get("from"), data.get("operator"), data.get("to"), data.get("settings").trim());
+      if (item) return replaceRanges([[item.line, 1, [line]]]);
+      return applyDraft(`${contents().trimEnd()}\n${line}\n`);
+    });
+}
+
+function deleteRelation(value) {
+  const item = validation.relations[Number(value)];
+  ask("删除关系", `从草稿删除 ${item.from} ${item.operator} ${item.to}。`, "删除关系", () => {
+    confirmPatch(replaceRanges([[item.line, 1, []]]));
+  }, true);
+}
+
+function enumEditor(name) {
+  const item = validation.enums.find((entry) => entry.name === name);
+  formDialog(item ? "编辑枚举" : "新建枚举",
+    field("枚举名称", "name", name, { autofocus: true }) + textArea("枚举值（每行一个）", "values", item?.values.join("\n") || ""),
+    (data) => {
+      const next = data.get("name").trim();
+      if (!new RegExp("^" + namePattern + "$").test(next)) return "请输入有效的枚举名称。";
+      if (item && name !== next && enumUsed(name)) return "枚举正在用作字段类型，请在源码中同时更新引用。";
+      const values = data.get("values").split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+      if (!values.length) return "请填写至少一个枚举值。";
+      const block = [`Enum ${next} {`, ...values.map((value) => `  ${value}`), "}"];
+      const error = item ? replaceRanges([[item.start, item.end - item.start + 1, block]]) : applyDraft(`${contents().trimEnd()}\n\n${block.join("\n")}\n`);
+      if (!error) selectObject(next, true);
+      return error;
+    });
+}
+
+function enumUsed(name) {
+  return validation.tables.some((table) => table.columns.some((field) => qualified(field.type) === qualified(name)));
+}
+
+function deleteEnum(name) {
+  const item = validation.enums.find((entry) => entry.name === name);
+  if (enumUsed(name)) return notify("枚举正在用作字段类型，请先调整引用。");
+  ask("删除枚举", `从草稿删除 ${name}。`, "删除枚举", () => {
+    confirmPatch(replaceRanges([[item.start, item.end - item.start + 1, []]]));
+  }, true);
+}
+
+
+function createWizard(replace = false) {
+  const source = replace ? spec.source : null;
+  wizard = {
+    step: replace ? 2 : 1, mode: source ? "repository" : "specx", replace, title: "",
+    template: "sample", imported: "", filename: "", kind: source?.kind || "branch", ref: source?.ref || refs.branch[0],
+    path: source?.path || paths[0],
+  };
+  renderWizard();
+}
+
+function sourceFields() {
+  return `<div class="form-grid">
+    <label class="wide">服务仓库<input value="${repo}" readonly></label>
+    ${selectField("引用类型", "kind", [["branch", "分支"], ["tag", "标签"]], wizard.kind)}
+    ${selectField("引用名称", "ref", refs[wizard.kind].map((ref) => [ref, ref]), wizard.ref)}
+    <div class="wide">${selectField("DBML 文件路径", "path", paths.map((path) => [path, path]), wizard.path)}</div>
+  </div>`;
+}
+
+function platformFields() {
+  return `<div class="form-grid">
+    ${field("规范名称", "title", wizard.title, { autofocus: true, placeholder: "例如，结算数据库" })}
+    ${selectField("初始模型", "template", [["sample", "订单示例"], ["blank", "空白模型"], ["import", "导入 .dbml"]], wizard.template)}
+    ${wizard.template === "import" ? `<label class="wide">选择 .dbml 文件<input type="file" name="file" accept=".dbml">${escapeHtml(wizard.filename)}</label>` : ""}
+  </div>`;
+}
+
+function wizardContent() {
+  if (wizard.mode === "repository") return wizard.path === paths[0] && wizard.kind === "branch" ? example : older;
+  if (wizard.template === "import") return wizard.imported;
+  return wizard.template === "blank" ? initial : example;
+}
+
+function wizardReview() {
+  const parsed = parse(wizardContent());
+  const rows = [
+    ["服务", "订单服务"], ["规范类型", "数据库规范（DBML）"], ["托管方式", modeName(wizard.mode)],
+    ...wizard.mode === "repository" ? [
+      ["仓库", repo], ["来源", `${wizard.kind === "branch" ? "分支" : "标签"} ${wizard.ref}`],
+      ["路径", wizard.path], ["预览提交", previewCommit()],
+    ] : [["名称", wizard.title], ["初始模型", wizard.filename || (wizard.template === "blank" ? "空白模型" : "订单示例")]],
+    ["模型", `${parsed.tables.length} 张表 · ${parsed.relations.length} 条关系 · ${parsed.enums.length} 个枚举`],
+  ];
+  return `<dl class="review-list">${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+    ${wizard.mode === "repository" ? '<p class="notice">创建后通过 Git 同步。规范在工作台中以只读方式打开。</p>' : ""}`;
+}
+
+function previewCommit() {
+  if (wizard.kind === "tag") return wizard.ref === "v1.4.0" ? "d474cc1" : "d2cebec";
+  return wizard.ref === "main" ? "7fc21b9" : "fb183ac";
+}
+
+function renderWizard() {
+  const steps = wizard.replace ? ["配置来源", "确认"] : ["选择类型", "配置来源", "确认"];
+  const offset = wizard.replace ? 2 : 1;
+  const stepper = `<div class="stepper" aria-label="创建进度">${steps.map((label, index) => (
+    index + offset === wizard.step ? `<b aria-current="step">${index + 1}. ${label}</b>` : `<span>${index + 1}. ${label}</span>`
+  )).join("")}</div>`;
+  const types = `<div class="choice-grid">
+    <label class="choice"><input type="radio" name="spec-kind" value="dbml" checked autofocus><strong>数据库规范</strong><small>使用 DBML 定义表、字段和关系。</small></label>
+    <label class="choice"><input type="radio" name="spec-kind" value="openapi" disabled><strong>OpenAPI</strong><small>接口规范</small></label>
+    <label class="choice"><input type="radio" name="spec-kind" value="markdown" disabled><strong>Markdown</strong><small>文本规范</small></label>
+  </div>`;
+  const modes = `<div class="choice-grid">
+    <label class="choice"><input type="radio" name="mode" value="specx" ${wizard.mode === "specx" ? "checked" : ""}><strong>平台自托管</strong><small>在 SpecX 中编辑、保存和恢复模型。</small></label>
+    <label class="choice"><input type="radio" name="mode" value="repository" ${wizard.mode === "repository" ? "checked" : ""}><strong>仓库托管</strong><small>跟踪服务仓库中的 DBML 文件。</small></label>
+  </div>`;
+  const configuration = (wizard.replace ? "" : modes) + (wizard.mode === "repository" ? sourceFields() : platformFields());
+  const body = wizard.step === 1 ? types : wizard.step === 2 ? configuration : wizardReview();
+  const label = wizard.step < 3 ? "下一步" : wizard.replace ? "应用新来源" : "创建规范";
+  const footer = (wizard.step > offset ? rowButton("wizard-back", "", "上一步", "push") : "") + buttons(label);
+  openDialog(wizard.replace ? "修改规范来源" : "新建规范", stepper + body, footer, advanceWizard, { change: wizardChanged });
+}
+
+async function wizardChanged(event) {
+  const target = event.target;
+  switch (target.name) {
+    case "title":
+      wizard.title = target.value;
+      return;
+    case "mode":
+    case "template":
+    case "ref":
+    case "path":
+      wizard[target.name] = target.value;
+      break;
+    case "kind":
+      wizard.kind = target.value;
+      wizard.ref = refs[wizard.kind][0];
+      break;
+    case "file": {
+      const currentWizard = wizard;
+      const file = target.files[0];
+      wizard.imported = "";
+      wizard.filename = "";
+      if (!file) return;
+      if (!/\.dbml$/i.test(file.name) || file.size > 5 * 1024 * 1024) return showDialogError("请选择 5 MiB 以内的 .dbml 文件。");
+      try {
+        const content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        if (currentWizard !== wizard || !$("modal").open) return;
+        wizard.imported = content;
+        wizard.filename = file.name;
+        wizard.title ||= file.name.replace(/\.dbml$/i, "");
+      } catch {
+        if (currentWizard === wizard) showDialogError("读取文件失败，请选择 UTF-8 编码的 DBML。");
+        return;
+      }
+      break;
+    }
+    default:
+      return;
+  }
+  const focusedName = target.name;
+  renderWizard();
+  if (focusedName !== "file") $("modal-form").querySelector(`[name="${focusedName}"]:checked, select[name="${focusedName}"]`)?.focus();
+}
+
+function advanceWizard(data) {
+  if (wizard.step === 2) {
+    if (wizard.mode === "specx") {
+      wizard.title = data.get("title").trim();
+      if (!wizard.title) return showDialogError("请填写规范名称。");
+      if (wizard.template === "import" && !wizard.filename) return showDialogError("请先选择 DBML 文件。");
+    }
+    const checked = parse(wizardContent());
+    if (checked.errors.length) return showDialogError(checked.errors[0]);
+  }
+  if (wizard.step < 3) {
+    wizard.step++;
+    renderWizard();
+    $("modal-footer").querySelector("button[type=submit]").focus();
+    return;
+  }
+  const content = wizardContent();
+  const source = wizard.mode === "repository" ? {
+    kind: wizard.kind, ref: wizard.ref, path: wizard.path, commit: previewCommit(), remoteVersion: 1,
+  } : null;
+  if (wizard.replace) {
+    spec.source = source;
+    recordSync("已同步", false);
+    if (content !== spec.revisions[0].content) appendRevision(content, "修改来源", source.commit);
+    closeDialog();
+    persist();
+    render();
+    return notify("新来源已应用。");
+  }
+  const title = source ? wizard.path.split("/").at(-1).replace(/\.dbml$/i, "") : wizard.title;
+  addSpec(title, wizard.mode, content, source);
+  closeDialog();
+  notify("数据库规范已创建。");
+}
+
+function addSpec(title, mode, content, source = null) {
+  const id = globalThis.crypto?.randomUUID?.() || String(Date.now() + Math.random());
+  const item = {
+    id, title, mode, source,
+    revisions: [revision(1, content, source ? "首次同步" : "创建规范", source?.commit)],
+    lastSuccess: source ? new Date().toISOString() : "",
+  };
+  state.specs.push(item);
+  selectSpec(id);
+}
+
+function appendRevision(content, label, commit = "") {
+  spec.revisions.unshift(revision(spec.revisions[0].number + 1, content, label, commit));
+  drafts.delete(spec.id);
+  selectedRevision = 0;
+}
+
+function saveDraft() {
+  if (!canEditModel() || !dirty()) return;
+  const remote = loadedRemote();
+  if (remote && remote.revisions[0].number !== spec.revisions[0].number) {
+    openDialog("保存冲突", `<p>服务端已有 v${remote.revisions[0].number}，当前草稿已保留。载入最新版本作为基线后，可在源码中合并。</p>
+      <pre class="source-preview">${escapeHtml(remote.revisions[0].content)}</pre>`, buttons("载入基线并保留草稿"), () => {
+      spec.revisions = remote.revisions;
+      view = "source";
+      closeDialog();
+      render();
+    }, { narrow: true });
+    return;
+  }
+  appendRevision(contents(), "保存模型");
+  persist();
+  render();
+  notify("修订已保存。");
+}
+
+function loadedRemote() {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey) || "null")?.specs?.find((item) => item.id === spec.id);
+  } catch {
+    return null;
+  }
+}
+
+function restore(value) {
+  const target = spec.revisions[Number(value)];
+  if (!target) return;
+  if (dirty()) return notify("请先保存或放弃当前草稿。");
+  ask("恢复修订", `用 v${target.number} 的正文创建一个新修订。`, "恢复修订", () => {
+    appendRevision(target.content, `恢复自 v${target.number}`);
+    persist();
+    render();
+    notify("已恢复为新修订。");
+  });
+}
+
+function exportRevision(value) {
+  const target = spec.revisions[Number(value)];
+  const url = URL.createObjectURL(new Blob([target.content], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = spec.title.replace(/[<>:"/\\|?*]/g, "_") + ".dbml";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function rename() {
+  formDialog("重命名规范", field("规范名称", "title", spec.title, { autofocus: true }), (data) => {
+    const title = data.get("title").trim();
+    if (!title) return "请填写规范名称。";
+    spec.title = title;
+    persist();
+    render();
+  }, "保存名称");
+}
+
+function copy(value) {
+  const content = spec.revisions[Number(value)].content;
+  formDialog("复制为平台规范", field("规范名称", "title", spec.title + " 副本", { autofocus: true }), (data) => {
+    const title = data.get("title").trim();
+    if (!title) return "请填写规范名称。";
+    addSpec(title, "specx", content);
+    notify("已复制为平台自托管规范。");
+  }, "创建副本");
+}
+
+function deleteSpec() {
+  ask("删除规范", `永久删除「${spec.title}」及其全部修订。`, "删除规范", () => {
+    drafts.delete(spec.id);
+    state.specs = state.specs.filter((item) => item.id !== spec.id);
+    selectSpec(state.specs[0]?.id);
+    notify("规范已删除。");
+  }, true);
+}
+
+function detach() {
+  ask("解除绑定并转为自托管", "保留最后一次成功同步的正文和历史。解除绑定后可在平台编辑。", "解除绑定", () => {
+    spec.mode = "specx";
+    spec.source = null;
+    persist();
+    render();
+    notify("已转为平台自托管。");
+  });
+}
+
+function recordSync(result, failed) {
+  spec.syncResult = result;
+  spec.syncFailed = failed;
+  spec.lastAttempt = new Date().toISOString();
+  if (!failed) spec.lastSuccess = spec.lastAttempt;
+  spec.syncHistory = [
+    { date: spec.lastAttempt, result, failed, commit: failed ? "" : spec.source.commit },
+    ...(spec.syncHistory || []),
+  ].slice(0, 5);
+}
+
+function sync() {
+  const source = spec.source;
+  const scenario = spec.remoteScenario || "unchanged";
+  if (scenario === "missing" || scenario === "invalid" || (scenario === "change" && source.kind === "tag")) {
+    const reasons = { missing: "仓库文件已移除", invalid: "DBML 校验失败", change: "标签已指向新提交" };
+    recordSync(reasons[scenario], true);
+  } else if (scenario === "change") {
+    source.remoteVersion++;
+    const suffix = source.remoteVersion === 2 ? "" : "_" + source.remoteVersion;
+    const content = `${contents().trimEnd()}\n\nTable shipments${suffix} {\n  id bigint [pk]\n  order_id bigint [not null]\n}\n`;
+    source.commit = ("e124000" + source.remoteVersion.toString(16)).slice(-7);
+    appendRevision(content, `同步分支 ${source.ref}`, source.commit);
+    recordSync("已同步", false);
+    spec.remoteScenario = "unchanged";
+  } else {
+    recordSync("内容未变更", false);
+  }
+  persist();
+  render();
+  notify(spec.syncFailed ? `${spec.syncResult}，当前仍显示上次成功版本。` : `${spec.syncResult}。`);
+}
+
+function syncStatus() {
+  const values = [
+    ["本次结果", spec.syncResult || "已同步"],
+    ["上次尝试", formatDate(spec.lastAttempt || spec.lastSuccess)],
+    ["上次成功", formatDate(spec.lastSuccess)],
+    ["已同步提交", spec.source.commit],
+    ["当前修订", `v${spec.revisions[0].number}`],
+  ];
+  const status = `<dl class="sync-list">${values.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`;
+  const recentAttempts = (spec.syncHistory || []).map((entry) => `
+    <li><time datetime="${escapeHtml(entry.date)}">${escapeHtml(formatDate(entry.date))}</time>
+    <span class="${entry.failed ? "danger-text" : ""}">${escapeHtml(entry.result)}</span>
+    ${entry.commit ? `<code>${escapeHtml(entry.commit)}</code>` : ""}</li>`).join("");
+  const log = recentAttempts ? `<h3>最近尝试</h3><ol class="sync-attempts">${recentAttempts}</ol>` : "";
+  const scenarios = [["unchanged", "内容未变更"], ["change", "新的提交"], ["missing", "文件缺失"], ["invalid", "源码校验失败"]];
+  openDialog("同步记录", status + log + `<div class="stack">${selectField("原型模拟下一次同步", "scenario", scenarios, spec.remoteScenario || "unchanged")}</div>`,
+    buttons("立即同步"), (data) => {
+      spec.remoteScenario = data.get("scenario");
+      closeDialog();
+      sync();
+    }, { narrow: true });
+}
+
+function leaveDraft(run) {
+  if (!dirty()) return run();
+  openDialog("离开未保存的规范", "<p>当前模型有未保存改动。</p>",
+    rowButton("discard-leave", "", "放弃草稿", "push danger-text") + buttons("保存后离开"),
+    () => {
+      if (!canEditModel()) return showDialogError("请先修正源码错误，或放弃草稿。");
+      closeDialog();
+      saveDraft();
+      if (!dirty()) run();
+    }, { narrow: true });
+  $("modal-footer").querySelector('[data-action="discard-leave"]').onclick = () => {
+    drafts.delete(spec.id);
+    closeDialog();
+    run();
+  };
+}
+
+const actions = {
+  new: () => leaveDraft(() => createWizard()),
+  open: (value) => { if (value !== spec?.id) leaveDraft(() => selectSpec(value)); },
+  "table-select": (value) => selectObject(value),
+  "enum-select": (value) => selectObject(value, true),
+  "table-edit": tableEditor,
+  "table-delete": deleteTable,
+  "column-edit": columnEditor,
+  "column-delete": deleteColumn,
+  "indexes-edit": (value) => detailEditor("indexes", value),
+  "checks-edit": (value) => detailEditor("checks", value),
+  "indexes-delete": (value) => deleteDetail("indexes", value),
+  "checks-delete": (value) => deleteDetail("checks", value),
+  "relation-edit": relationEditor,
+  "relation-delete": deleteRelation,
+  "enum-edit": enumEditor,
+  "enum-delete": deleteEnum,
+  view: (value) => { view = value; render(); },
+  zoom: (value) => { zoom = Math.max(40, Math.min(160, zoom + Number(value) * 10)); renderGraph(); },
+  fit: () => {
+    if (!graph.tables.length) return;
+    zoom = Math.min(100, Math.max(40, Math.floor($("diagram-scroll").clientWidth * 100 / gridWidth)));
+    $("diagram-scroll").scrollTo(0, 0);
+    renderGraph();
+  },
+  revision: (value) => { selectedRevision = Number(value); renderHistory(); },
+  save: saveDraft,
+  restore,
+  rename,
+  copy: () => leaveDraft(() => copy(0)),
+  "copy-version": (value) => leaveDraft(() => copy(value)),
+  export: () => exportRevision(0),
+  "export-version": exportRevision,
+  delete: deleteSpec,
+  detach,
+  binding: () => createWizard(true),
+  sync,
+  "sync-status": syncStatus,
+  close: closeDialog,
+  "wizard-back": () => { wizard.step--; renderWizard(); },
+};
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  const menu = button.closest("details");
+  if (menu) menu.open = false;
+  actions[button.dataset.action]?.(button.dataset.value || "");
+});
+
+$("modal-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  dialogSubmit?.(new FormData(event.currentTarget));
+});
+$("modal-form").addEventListener("input", (event) => {
+  if (wizard && event.target.name === "title" && dialogChange === wizardChanged) wizard.title = event.target.value;
+});
+$("modal-form").addEventListener("change", (event) => { dialogChange?.(event); });
+$("table-search").addEventListener("input", renderObjectList);
+$("dbml-editor").addEventListener("input", (event) => {
+  if (!editable()) return;
+  drafts.set(spec.id, event.target.value);
+  captureValidation();
+  renderDiagnostics();
+  renderObjectList();
+  renderInspector();
+});
+window.addEventListener("beforeunload", (event) => {
+  if (dirty()) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+selectSpec(state.specs.some((item) => item.id === state.current) ? state.current : state.specs[0]?.id);
+</script>
+</body>
+</html>

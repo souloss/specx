@@ -562,6 +562,72 @@ async fn services_bind_repositories_and_specifications_bind_independent_refs() {
 }
 
 #[tokio::test]
+async fn service_specification_code_bindings_list_origins_per_service() {
+    let app = router(ApiState::new(Core::default(), SqliteStore::open_in_memory().unwrap()));
+
+    for (service_id, name) in [("svc-origin-a", "Alpha"), ("svc-origin-b", "Beta")] {
+        let create = headers(axum::http::Request::post("/services"))
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"id":"{service_id}","groupId":null,"name":"{name}","slug":"{service_id}"}}"#
+            )))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(create).await.unwrap().status(), StatusCode::OK);
+    }
+
+    let link = headers(axum::http::Request::post("/services/svc-origin-a/repository"))
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"repositoryUrl":"https://github.com/acme/alpha"}"#))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(link).await.unwrap().status(), StatusCode::OK);
+
+    for (spec_id, service_id) in
+        [("spec-hosted", "svc-origin-a"), ("spec-synced", "svc-origin-a"), ("spec-b", "svc-origin-b")]
+    {
+        let create = headers(axum::http::Request::post("/specifications"))
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r##"{{"id":"{spec_id}","serviceId":"{service_id}","title":"Doc","content":"# Doc"}}"##
+            )))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(create).await.unwrap().status(), StatusCode::OK);
+    }
+
+    let bind = headers(axum::http::Request::put("/specifications/spec-synced/code-binding"))
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"refKind":"branch","refName":"main","path":"docs/spec.md"}"#))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(bind).await.unwrap().status(), StatusCode::OK);
+
+    let list = headers(axum::http::Request::get("/services/svc-origin-a/specification-code-bindings"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(list).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let page: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "only the synced specification carries an origin");
+    assert_eq!(items[0]["specificationId"], "spec-synced");
+    assert_eq!(items[0]["path"], "docs/spec.md");
+    assert_eq!(items[0]["refName"], "main");
+
+    let empty = headers(axum::http::Request::get("/services/svc-origin-b/specification-code-bindings"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(empty).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let page: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert!(page["items"].as_array().unwrap().is_empty());
+
+    let missing = headers(axum::http::Request::get("/services/svc-missing/specification-code-bindings"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(missing).await.unwrap().status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn repository_managed_specifications_are_created_with_an_immutable_source() {
     let app = router(ApiState::new(Core::default(), SqliteStore::open_in_memory().unwrap()));
     let service = headers(axum::http::Request::post("/services"))
@@ -712,10 +778,30 @@ async fn repository_managed_specifications_sync_from_git_and_dedupe_unchanged_co
     assert_eq!(body["resolvedCommit"], first_commit);
     assert_eq!(body["specification"]["version"], 2);
 
+    async fn preview(app: &axum::Router) -> serde_json::Value {
+        let request =
+            headers(axum::http::Request::get("/specifications/spec-sync/sync-preview")).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
+    }
+
+    let initial_preview = preview(&app).await;
+    assert_eq!(initial_preview["changed"], false);
+    assert_eq!(initial_preview["remoteContent"], "# New\n");
+
     std::fs::write(source.join("docs/api.md"), "# Newer\n").unwrap();
     git(&source, &["add", "."]);
     git(&source, &["commit", "--quiet", "-m", "update"]);
-    let response = app.oneshot(sync_request()).await.unwrap();
+    let sync_reviewed = |preview: &serde_json::Value| {
+        let path = format!("/specifications/spec-sync/sync?previewToken={}", preview["previewToken"].as_str().unwrap());
+        headers(axum::http::Request::post(path)).body(Body::empty()).unwrap()
+    };
+    let stale = app.clone().oneshot(sync_reviewed(&initial_preview)).await.unwrap();
+    assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+    let current_preview = preview(&app).await;
+    assert_eq!(current_preview["remoteContent"], "# Newer\n");
+    let response = app.oneshot(sync_reviewed(&current_preview)).await.unwrap();
     let body: serde_json::Value =
         serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(body["changed"], true);

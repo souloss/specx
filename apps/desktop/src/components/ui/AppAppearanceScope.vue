@@ -21,8 +21,4 @@ provide(appearancePortalKey, portal);
   --surface-muted: var(--muted);
   --text: var(--foreground);
 }
-.app-appearance-scope[data-appearance] .cn-menu-translucent {
-  background-color: var(--popover) !important;
-  border-color: var(--border) !important;
-}
 </style>

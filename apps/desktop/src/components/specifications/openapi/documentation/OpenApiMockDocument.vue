@@ -6,11 +6,11 @@ import { Dialog, DialogHeader, DialogScrollContent, DialogTitle } from "@/compon
 import OpenApiOperationTabs from "../OpenApiOperationTabs.vue";
 import OpenApiCodeSample from "../shared/OpenApiCodeSample.vue";
 import { formatOpenApiExample, generateOpenApiExample, getOpenApiMediaExamples, isRecord, type OpenApiObject } from "@/lib/specifications/openapi/contract/openapi";
-import { useWorkspaceStore } from "@/stores/workspace";
+import { useOpenApiStore } from "@/stores/specifications/openapi";
 import { translate as t } from "@/i18n";
 
 const props = defineProps<{ serviceId: string; path: string; responses: Array<[string, OpenApiObject]>; document: OpenApiObject | null }>();
-const workspace = useWorkspaceStore();
+const openapi = useOpenApiStore();
 const open = ref(true);
 const tab = ref("local");
 const mockBase = ref("");
@@ -35,7 +35,7 @@ async function enableMock() {
   busy.value = true;
   error.value = "";
   try {
-    const result = await workspace.enableOpenApiMock(props.serviceId);
+    const result = await openapi.enableOpenApiMock(props.serviceId);
     if (result.token) mockBase.value = `${window.location.origin}/api/specx/mock/openapi/${encodeURIComponent(result.token)}`;
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : t("specification.openapiMockEnableFailed");
@@ -68,7 +68,7 @@ async function enableMock() {
           <tbody>
             <tr v-for="(row, index) in rows" :key="index">
               <td>
-                <span class="mr-1 text-emerald-600">{{ row.code }}</span
+                <span class="mr-1 text-success">{{ row.code }}</span
                 >{{ row.name }}
               </td>
               <td>{{ t("specification.openapiMockResponseSource") }}</td>

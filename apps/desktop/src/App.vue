@@ -33,7 +33,7 @@ const t = translate;
 const shortcuts = useShortcutStore();
 const updates = useAppUpdateStore();
 const { sidebarWidth, startSidebarResize } = usePanelResize();
-const { message, visible, action, toast, dismissToast } = useToast();
+const { items, toast, dismissToast } = useToast();
 useUiFontFamily();
 const sidebar = ref<InstanceType<typeof AppSidebar>>();
 const showSpecification = ref(false);
@@ -95,7 +95,7 @@ async function remove() {
     await navigation.remove(pendingDelete.value);
     pendingDelete.value = null;
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : t("app.deleteFailed"), 5000);
+    toast(cause instanceof Error ? cause.message : t("app.deleteFailed"), { variant: "error", duration: 5000 });
   } finally {
     deleting.value = false;
   }
@@ -107,7 +107,7 @@ async function logout() {
     workspace.catalog = null;
     settings.showSettingsPage = false;
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : t("app.logoutFailed"), 5000);
+    toast(cause instanceof Error ? cause.message : t("app.logoutFailed"), { variant: "error", duration: 5000 });
   }
 }
 async function resolvePendingClose(action: "save" | "discard" | "cancel") {
@@ -202,17 +202,23 @@ async function resolvePendingClose(action: "save" | "discard" | "cancel") {
       </DialogContent>
     </Dialog>
   </div>
-  <div v-if="visible" role="status" class="toast">
-    <span>{{ message }}</span
-    ><button
-      v-if="action"
-      class="ml-3 underline"
-      @click="
-        action.onClick();
-        dismissToast();
-      "
-    >
-      {{ action.label }}</button
-    ><button class="ml-3" :aria-label="t('app.dismissToast')" @click="dismissToast">×</button>
+  <div class="toast-stack" role="status" aria-live="polite">
+    <TransitionGroup name="toast">
+      <div v-for="item in items" :key="item.id" class="toast" :data-variant="item.variant">
+        <span class="toast-indicator" aria-hidden="true" />
+        <span class="toast-message">{{ item.message }}</span>
+        <button
+          v-if="item.action"
+          class="toast-action"
+          @click="
+            item.action.onClick();
+            dismissToast(item.id);
+          "
+        >
+          {{ item.action.label }}
+        </button>
+        <button class="toast-close" :aria-label="t('app.dismissToast')" @click="dismissToast(item.id)">×</button>
+      </div>
+    </TransitionGroup>
   </div>
 </template>

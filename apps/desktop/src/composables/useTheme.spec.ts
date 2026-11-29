@@ -160,7 +160,6 @@ describe("useTheme in Tauri", () => {
     expect(theme.themePalette.value).toBe("custom");
     expect(document.documentElement.style.getPropertyValue("--background")).toBe("rgb(18 52 86)");
     expect(document.documentElement.style.getPropertyValue("--primary")).toBe("rgb(171 205 239)");
-    expect(document.documentElement.style.getPropertyValue("--specx-primary-rgb")).toBe("171, 205, 239");
     expect(document.documentElement.style.getPropertyValue("--sidebar")).toBe("rgb(250 250 250)");
     // Derived paired foregrounds are applied and readable against their surfaces.
     expect(document.documentElement.style.getPropertyValue("--card-foreground")).toBe("rgb(10 10 10)");
@@ -169,7 +168,6 @@ describe("useTheme in Tauri", () => {
     theme.setThemePalette("pearl");
     await flushDynamicImport();
     expect(document.documentElement.style.getPropertyValue("--background")).toBe("");
-    expect(document.documentElement.style.getPropertyValue("--specx-primary-rgb")).toBe("");
   });
 
   it("applies a separate custom color set in dark mode and switches sets with the mode", async () => {

@@ -1,6 +1,12 @@
 export type Group = { id: string; name: string; parentId: string | null; position?: number };
 export type Tag = { id: string; name: string; color: string };
-export type SpecificationKind = "markdown" | "openapi";
+/** Single source of truth for provider kinds; derive types from this list. */
+export const SPECIFICATION_KINDS = ["markdown", "openapi", "dbml"] as const;
+export type SpecificationKind = (typeof SPECIFICATION_KINDS)[number];
+
+export function isSpecificationKind(value: unknown): value is SpecificationKind {
+  return typeof value === "string" && (SPECIFICATION_KINDS as readonly string[]).includes(value);
+}
 export type Specification = {
   id: string;
   serviceId: string;

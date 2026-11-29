@@ -9,8 +9,10 @@ use specx_controller::{
     RepositoryReconcileRequest,
 };
 
+mod dbml;
 mod publications;
 use crate::request_agent::*;
+use dbml::*;
 use publications::*;
 
 pub fn router<S>(state: ApiState) -> Router<S>
@@ -63,11 +65,15 @@ where
             "/services/{service_id}/repository",
             get(get_service_repository).post(link_service_repository).delete(unlink_service_repository),
         )
+        .route("/services/{service_id}/specification-code-bindings", get(list_service_specification_code_bindings))
         .route("/code-sources", get(list_code_sources).post(create_code_source))
         .route("/code-sources/{source_id}", put(update_code_source).delete(delete_code_source))
         .route("/services/{service_id}/code-bindings", get(list_service_code_bindings).post(create_code_binding))
         .route("/code-bindings/{binding_id}", put(update_code_binding).delete(delete_code_binding))
         .route("/specifications", get(list_specifications).post(create_specification))
+        .route("/services/{service_id}/dbml/validate", post(validate_dbml))
+        .route("/services/{service_id}/dbml/repository-preview", post(preview_repository_dbml))
+        .route("/specifications/{specification_id}/revisions/{version}/dbml-model", get(get_dbml_model))
         .route(
             "/specifications/{specification_id}/publications",
             get(list_openapi_publications).post(create_openapi_publication),
@@ -91,6 +97,8 @@ where
         .route("/repositories/{repository_id}/reconcile", post(enqueue_repository_reconcile))
         .route("/controller-tasks/{task_id}", get(get_controller_task))
         .route("/webhooks/repositories/{repository_id}", post(repository_webhook))
+        .route("/specifications/{specification_id}/remote-status", get(get_specification_remote_status))
+        .route("/specifications/{specification_id}/sync-preview", get(preview_specification_sync))
         .route("/mock/openapi/{token}", axum::routing::any(serve_openapi_mock_root))
         .route("/mock/openapi/{token}/{*path}", axum::routing::any(serve_openapi_mock))
         .route("/secrets", get(list_secrets).post(create_secret))
@@ -762,6 +770,10 @@ pub struct SetSpecificationCodeBindingRequest {
     #[serde(default)]
     pub path: String,
     pub ref_name: String,
+    #[serde(default)]
+    pub expected_commit: Option<String>,
+    #[serde(default)]
+    pub specification_etag: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
@@ -877,6 +889,7 @@ impl From<Service> for ServiceResponse {
 pub enum SpecificationKindResponse {
     Markdown,
     Openapi,
+    Dbml,
 }
 
 impl From<SpecificationKind> for SpecificationKindResponse {
@@ -884,6 +897,7 @@ impl From<SpecificationKind> for SpecificationKindResponse {
         match kind {
             SpecificationKind::Markdown => Self::Markdown,
             SpecificationKind::OpenApi => Self::Openapi,
+            SpecificationKind::Dbml => Self::Dbml,
         }
     }
 }
@@ -915,6 +929,8 @@ pub struct SpecificationSyncResponse {
     pub changed: bool,
     pub synced_at: String,
     pub provider_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dbml_attempts: Option<Vec<DbmlSyncAttemptResponse>>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -1237,6 +1253,9 @@ async fn get_specification_sync_status(
         .specification_code_binding(&context, &specification_id)
         .filter(|binding| !binding.path.is_empty())
         .ok_or(CoreError::NotFound("specification_code_binding"))?;
+    if specification.kind == SpecificationKind::Dbml {
+        return Ok(Json(dbml_sync_response(&inner.store, &context, &specification, binding, false)?));
+    }
     let relation = core
         .service_repository(&context, &specification.service_id)
         .ok_or(CoreError::NotFound("service_repository"))?;
@@ -1246,15 +1265,24 @@ async fn get_specification_sync_status(
         .find(|snapshot| snapshot.source_ref == binding.ref_name)
         .ok_or(CoreError::NotFound("repository_snapshot"))?;
     let content_hash = specification.content_hash.clone();
+    // "Changed" compares the live document against the normalized bytes
+    // captured by the last snapshot so restores and out-of-band edits stand
+    // out. Snapshot file digests hash raw bytes and are not directly
+    // comparable, so the stored snapshot content is normalized again here.
+    let changed = match read_repository_snapshot_file(&state, &inner, &snapshot.id, &binding.path) {
+        Ok(content) => format!("sha256:{:x}", Sha256::digest(content.as_bytes())) != content_hash,
+        Err(_) => true,
+    };
     Ok(Json(SpecificationSyncResponse {
         specification: specification.into(),
         snapshot_id: snapshot.id.clone(),
         manifest_hash: snapshot.manifest_hash.clone(),
         resolved_commit: snapshot.resolved_commit.clone(),
         content_hash,
-        changed: false,
+        changed,
         synced_at: snapshot.fetched_at.clone(),
         provider_version: snapshot.provider_version.clone(),
+        dbml_attempts: None,
     }))
 }
 
@@ -1299,6 +1327,7 @@ async fn discover_repository_files(
                 || path.ends_with(".json")
                 || path.ends_with(".yaml")
                 || path.ends_with(".yml")
+                || path.ends_with(".dbml")
         })
         .map(|file| RepositoryFileResponse {
             path: file.path,
@@ -2461,20 +2490,26 @@ pub(crate) async fn process_controller_task(state: &ApiState, task: &ControllerT
             .filter_map(|specification| {
                 let binding = core.specification_code_binding(&context, &specification.id)?;
                 let relation = core.service_repository(&context, &specification.service_id)?;
-                (relation.repository_id == repository.id && !binding.path.is_empty()).then(|| {
-                    (
-                        specification.id.clone(),
-                        binding.path.clone(),
-                        binding.ref_kind,
-                        binding.ref_name.clone(),
-                        repository.canonical_url.clone(),
-                    )
-                })
+                (relation.repository_id == repository.id
+                    && !binding.path.is_empty()
+                    && (specification.kind != SpecificationKind::Dbml
+                        || binding.ref_kind == SpecificationRefKind::Branch))
+                    .then(|| {
+                        (
+                            specification.id.clone(),
+                            binding.path.clone(),
+                            binding.ref_kind,
+                            binding.ref_name.clone(),
+                            repository.canonical_url.clone(),
+                            specification.kind,
+                            binding.clone(),
+                        )
+                    })
             })
             .collect::<Vec<_>>()
     };
     let mut refs = std::collections::BTreeMap::<(SpecificationRefKind, String), String>::new();
-    for (_, _, ref_kind, ref_name, url) in &targets {
+    for (_, _, ref_kind, ref_name, url, _, _) in &targets {
         refs.entry((*ref_kind, ref_name.clone())).or_insert_with(|| url.clone());
     }
     for ((ref_kind, ref_name), repository_url) in refs {
@@ -2484,16 +2519,57 @@ pub(crate) async fn process_controller_task(state: &ApiState, task: &ControllerT
             let repository = core.repository(&context, &task.resource_id).ok_or(CoreError::NotFound("repository"))?;
             repository_credential(&inner, &context, &repository.provider)?
         };
-        let fetched = fetch_repository_snapshot(repository_url, ref_kind, ref_name.clone(), credential).await?;
-        let synced_at = Utc::now().to_rfc3339();
-        let snapshot =
-            persist_repository_snapshot(state, &context, &task.resource_id, &ref_name, &fetched, &synced_at).await?;
-        for (specification_id, path, binding_ref_kind, binding_ref_name, _) in
+        let started_at = dbml_timestamp();
+        let fetched = fetch_repository_snapshot(repository_url, ref_kind, ref_name.clone(), credential).await;
+        let observation = match fetched {
+            Ok(fetched) => {
+                persist_repository_snapshot(state, &context, &task.resource_id, &ref_name, &fetched, &started_at)
+                    .await
+                    .map(|snapshot| (snapshot, fetched))
+            }
+            Err(error) => Err(error),
+        };
+        let mut legacy_error = None;
+        for (specification_id, path, _, _, _, kind, binding) in
             targets.iter().filter(|target| target.2 == ref_kind && target.3 == ref_name)
         {
+            if *kind == SpecificationKind::Dbml {
+                let result = match &observation {
+                    Ok((snapshot, fetched)) => snapshot_dbml(fetched, path).map(|content| (snapshot.clone(), content)),
+                    Err(_) => Err(ApiError::RepositorySyncFailed),
+                };
+                if let Err(error) = apply_dbml_observation(
+                    state,
+                    &context,
+                    binding,
+                    result,
+                    started_at.clone(),
+                    DbmlSyncOrigin::Background,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        specification_id,
+                        code = error.kind().body().code,
+                        "DBML synchronization did not apply"
+                    );
+                }
+                continue;
+            }
+            let Ok((snapshot, _)) = &observation else {
+                legacy_error = Some(ApiError::RepositorySyncFailed);
+                continue;
+            };
             let content = {
                 let inner = state.inner.lock().await;
-                read_repository_snapshot_file(state, &inner, &snapshot.id, path)?
+                read_repository_snapshot_file(state, &inner, &snapshot.id, path)
+            };
+            let content = match content {
+                Ok(content) => content,
+                Err(error) => {
+                    legacy_error = Some(error);
+                    continue;
+                }
             };
             let mut inner = state.inner.lock().await;
             let mut core = load_core(&mut inner, &context)?;
@@ -2512,13 +2588,14 @@ pub(crate) async fn process_controller_task(state: &ApiState, task: &ControllerT
                 &current,
                 &updated,
                 None,
-                Some(&snapshot),
+                Some(snapshot),
             )? {
                 return Err(ApiError::PreconditionFailed);
             }
             inner.seed_core = None;
-            let _ = binding_ref_kind;
-            let _ = binding_ref_name;
+        }
+        if let Some(error) = legacy_error {
+            return Err(error);
         }
     }
     Ok(())
@@ -2611,6 +2688,8 @@ pub struct SpecificationRevisionResponse {
     pub content_hash: String,
     pub created_by: Id,
     pub created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dbml_source: Option<DbmlSyncAttemptResponse>,
 }
 
 impl From<SpecificationRevision> for SpecificationRevisionResponse {
@@ -2622,6 +2701,7 @@ impl From<SpecificationRevision> for SpecificationRevisionResponse {
             content_hash: revision.content_hash,
             created_by: revision.created_by,
             created_at: revision.created_at,
+            dbml_source: None,
         }
     }
 }
@@ -2796,12 +2876,14 @@ async fn get_specification_revision(
 ) -> Result<Json<SpecificationRevisionResponse>, ApiError> {
     let context = request_context(&headers)?;
     let inner = state.inner.lock().await;
-    inner
+    let revision = inner
         .store
         .specification_revision(&context, &specification_id, version)?
-        .map(Into::into)
-        .map(Json)
-        .ok_or_else(|| CoreError::NotFound("revision").into())
+        .ok_or(CoreError::NotFound("revision"))?;
+    let mut response = SpecificationRevisionResponse::from(revision);
+    response.dbml_source =
+        inner.store.dbml_revision_source(&context, &specification_id, version)?.into_iter().next().map(Into::into);
+    Ok(Json(response))
 }
 
 #[utoipa::path(
@@ -2854,8 +2936,7 @@ async fn restore_specification_revision(
         .store
         .specification_revision(&context, &specification_id, version)?
         .ok_or(CoreError::NotFound("revision"))?;
-    let updated =
-        core.update_markdown_specification(&context, &specification_id, existing.title.clone(), revision.content)?;
+    let updated = core.update_specification(&context, &specification_id, existing.title.clone(), revision.content)?;
     let audit = audit_event(&context, &headers, "restore", "specification", &specification_id);
     if !inner.store.update_specification_if_current_with_audit(&context, &existing, &updated, Some(&audit))? {
         return Err(ApiError::PreconditionFailed);
@@ -4069,6 +4150,12 @@ pub struct ServiceCodeBindingPageResponse {
     pub items: Vec<ServiceCodeBindingResponse>,
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecificationCodeBindingPageResponse {
+    pub items: Vec<SpecificationCodeBindingResponse>,
+}
+
 #[utoipa::path(get, path = "/code-sources", responses((status = 200, body = CodeSourcePageResponse)), tag = "code")]
 async fn list_code_sources(
     State(state): State<ApiState>,
@@ -4273,11 +4360,45 @@ async fn get_specification_code_binding(
 }
 
 #[utoipa::path(
+    get,
+    path = "/services/{service_id}/specification-code-bindings",
+    params(("service_id" = String, Path)),
+    responses((status = 200, body = SpecificationCodeBindingPageResponse), (status = 404, body = ErrorResponse)),
+    tag = "code"
+)]
+/// Lists every repository origin binding for the specifications of one service,
+/// so clients can badge hosted vs. repository-synced documents in one request.
+async fn list_service_specification_code_bindings(
+    State(state): State<ApiState>,
+    Path(service_id): Path<Id>,
+    headers: HeaderMap,
+) -> Result<Json<SpecificationCodeBindingPageResponse>, ApiError> {
+    let context = request_context(&headers)?;
+    let mut inner = state.inner.lock().await;
+    let core = load_core(&mut inner, &context)?;
+    if !core.list_services(&context).into_iter().any(|service| service.id == service_id) {
+        return Err(CoreError::NotFound("service").into());
+    }
+    let mut items = Vec::new();
+    for specification in core.list_specifications(&context).into_iter().filter(|item| item.service_id == service_id) {
+        if let Some(binding) = core.specification_code_binding(&context, &specification.id)
+            && let Ok(response) = specification_code_binding_response(&core, &context, binding)
+        {
+            items.push(response);
+        }
+    }
+    items.sort_by(|left: &SpecificationCodeBindingResponse, right: &SpecificationCodeBindingResponse| {
+        left.specification_id.cmp(&right.specification_id).then_with(|| left.id.cmp(&right.id))
+    });
+    Ok(Json(SpecificationCodeBindingPageResponse { items }))
+}
+
+#[utoipa::path(
     put,
     path = "/specifications/{specification_id}/code-binding",
     params(("specification_id" = String, Path), ("If-Match" = Option<String>, Header)),
     request_body = SetSpecificationCodeBindingRequest,
-    responses((status = 200, body = SpecificationCodeBindingResponse, headers(("ETag" = String))), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 412, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 428, body = ErrorResponse)),
+    responses((status = 200, body = SpecificationCodeBindingResponse, headers(("ETag" = String))), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 412, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 428, body = ErrorResponse), (status = 502, body = ErrorResponse)),
     tag = "code"
 )]
 async fn set_specification_code_binding(
@@ -4295,6 +4416,11 @@ async fn set_specification_code_binding(
         .find(|specification| specification.id == specification_id)
         .cloned()
         .ok_or(CoreError::NotFound("specification"))?;
+    if specification.kind == SpecificationKind::Dbml {
+        let expected = core.specification_code_binding(&context, &specification_id).cloned();
+        drop(inner);
+        return set_dbml_binding(&state, &context, &headers, specification, expected, input).await;
+    }
     let relation = core
         .service_repository(&context, &specification.service_id)
         .ok_or(CoreError::NotFound("service_repository"))?;
@@ -4368,13 +4494,23 @@ fn upsert_repository_schedule(
     ref_kind: SpecificationRefKind,
     ref_name: &str,
 ) -> Result<(), ApiError> {
+    let schedule = repository_schedule(context, service_repository_id, ref_kind, ref_name)?;
+    store.upsert_repository_sync_schedule(&schedule).map_err(ApiError::from)
+}
+
+fn repository_schedule(
+    context: &WorkspaceContext,
+    service_repository_id: &str,
+    ref_kind: SpecificationRefKind,
+    ref_name: &str,
+) -> Result<RepositorySyncSchedule, ApiError> {
     let interval_seconds = std::env::var("SPECX_REPOSITORY_POLL_INTERVAL_SECONDS")
         .ok()
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(300)
         .max(30);
     let now = Utc::now();
-    let schedule = RepositorySyncSchedule {
+    Ok(RepositorySyncSchedule {
         id: uuid::Uuid::new_v4().to_string(),
         tenant_id: context.tenant_id.clone(),
         workspace_id: context.workspace_id.clone(),
@@ -4386,8 +4522,7 @@ fn upsert_repository_schedule(
         next_run_at: (now + chrono::Duration::seconds(interval_seconds)).to_rfc3339(),
         created_at: now.to_rfc3339(),
         updated_at: now.to_rfc3339(),
-    };
-    store.upsert_repository_sync_schedule(&schedule).map_err(ApiError::from)
+    })
 }
 
 #[utoipa::path(
@@ -4421,6 +4556,28 @@ async fn delete_specification_code_binding(
         } else {
             ApiError::PreconditionFailed
         });
+    }
+    if let Some(specification) = core
+        .list_specifications(&context)
+        .into_iter()
+        .find(|item| item.id == specification_id && item.kind == SpecificationKind::Dbml)
+    {
+        let mut updated = specification.clone();
+        updated.updated_at = dbml_timestamp();
+        let audit = audit_event(&context, &headers, "delete", "specification_code_binding", &existing.id);
+        let transition = DbmlBindingTransition { expected: Some(existing), next: None, attempt: None, schedule: None };
+        if !inner.store.update_specification_with_dbml_transition(
+            &context,
+            specification,
+            &updated,
+            Some(&audit),
+            None,
+            Some(&transition),
+        )? {
+            return Err(ApiError::PreconditionFailed);
+        }
+        inner.seed_core = None;
+        return Ok(StatusCode::NO_CONTENT);
     }
     core.delete_specification_code_binding(&context, &specification_id)?;
     let audit = audit_event(&context, &headers, "delete", "specification_code_binding", &existing.id);
@@ -4543,14 +4700,28 @@ fn read_repository_snapshot_file(
     Ok(content.replace("\r\n", "\n").replace('\r', "\n"))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SpecificationSyncQuery {
+    preview_token: Option<String>,
+}
+
+fn sync_preview_token(specification: &Specification, binding: &SpecificationCodeBinding, commit: &str) -> String {
+    let etag = SpecificationResponse::from(specification.clone()).etag;
+    let input = serde_json::to_vec(&(etag, binding, commit)).expect("sync preview identity is serializable");
+    format!("{:x}", Sha256::digest(input))
+}
+
 #[utoipa::path(
     post,
     path = "/specifications/{specification_id}/sync",
-    params(("specification_id" = String, Path)),
+    params(("specification_id" = String, Path), ("previewToken" = Option<String>, Query)),
     responses(
         (status = 200, description = "Repository-managed specification synchronized", body = SpecificationSyncResponse, headers(("ETag" = String))),
         (status = 404, body = ErrorResponse),
         (status = 409, body = ErrorResponse),
+        (status = 412, body = ErrorResponse),
+        (status = 422, body = ErrorResponse),
         (status = 502, body = ErrorResponse)
     ),
     tag = "code"
@@ -4559,6 +4730,7 @@ async fn sync_specification(
     State(state): State<ApiState>,
     Path(specification_id): Path<Id>,
     headers: HeaderMap,
+    Query(query): Query<SpecificationSyncQuery>,
 ) -> Result<Response, ApiError> {
     let context = request_context(&headers)?;
     let (expected, binding, repository_id, repository_url, credential) = {
@@ -4585,9 +4757,39 @@ async fn sync_specification(
         (specification, binding, repository.id.clone(), repository.canonical_url.clone(), credential)
     };
 
-    let synced_at = Utc::now().to_rfc3339();
+    let started_at = dbml_timestamp();
     let fetched =
-        fetch_repository_snapshot(repository_url, binding.ref_kind, binding.ref_name.clone(), credential).await?;
+        fetch_repository_snapshot(repository_url, binding.ref_kind, binding.ref_name.clone(), credential).await;
+    if let (Some(token), Ok(snapshot)) = (&query.preview_token, &fetched)
+        && *token != sync_preview_token(&expected, &binding, &snapshot.resolved_commit)
+    {
+        return Err(ApiError::PreconditionFailed);
+    }
+
+    if expected.kind == SpecificationKind::Dbml {
+        let observed = async {
+            let fetched = fetched?;
+            let snapshot =
+                persist_repository_snapshot(&state, &context, &repository_id, &binding.ref_name, &fetched, &started_at)
+                    .await?;
+            let content = snapshot_dbml(&fetched, &binding.path)?;
+            Ok((snapshot, content))
+        }
+        .await;
+        let response = apply_dbml_observation(
+            &state,
+            &context,
+            &binding,
+            observed,
+            started_at,
+            DbmlSyncOrigin::Manual { headers: &headers, expected: query.preview_token.as_ref().map(|_| &expected) },
+        )
+        .await?;
+        let etag = response.specification.etag.clone();
+        return Ok(response_with_etag(response, etag));
+    }
+    let fetched = fetched?;
+    let synced_at = Utc::now().to_rfc3339();
     let snapshot =
         persist_repository_snapshot(&state, &context, &repository_id, &binding.ref_name, &fetched, &synced_at).await?;
     let content = {
@@ -4607,7 +4809,12 @@ async fn sync_specification(
             .find(|specification| specification.id == specification_id)
             .cloned()
             .ok_or(CoreError::NotFound("specification"))?;
-        if SpecificationResponse::from(current.clone()).etag != SpecificationResponse::from(expected.clone()).etag {
+        if SpecificationResponse::from(current.clone()).etag != SpecificationResponse::from(expected.clone()).etag
+            || core.specification_code_binding(&context, &specification_id) != Some(&binding)
+            || core
+                .service_repository(&context, &current.service_id)
+                .is_none_or(|relation| relation.repository_id != repository_id)
+        {
             return Err(ApiError::PreconditionFailed);
         }
         let updated = core.update_managed_specification_content(&context, &specification_id, content.clone())?;
@@ -4646,8 +4853,169 @@ async fn sync_specification(
         changed,
         synced_at,
         provider_version: fetched.provider_version,
+        dbml_attempts: None,
     };
     Ok(response_with_etag(response, etag))
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+struct SpecificationRemoteStatusResponse {
+    remote_commit: Option<String>,
+    last_synced_commit: Option<String>,
+    has_update: bool,
+    checked_at: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/specifications/{specification_id}/remote-status",
+    params(("specification_id" = String, Path)),
+    responses((status = 200, body = SpecificationRemoteStatusResponse), (status = 404, body = ErrorResponse), (status = 502, body = ErrorResponse)),
+    tag = "code"
+)]
+async fn get_specification_remote_status(
+    State(state): State<ApiState>,
+    Path(specification_id): Path<Id>,
+    headers: HeaderMap,
+) -> Result<Json<SpecificationRemoteStatusResponse>, ApiError> {
+    let context = request_context(&headers)?;
+    let (binding, repository_url, credential, last_synced_commit) = {
+        let mut inner = state.inner.lock().await;
+        let core = load_core(&mut inner, &context)?;
+        let specification = core
+            .list_specifications(&context)
+            .into_iter()
+            .find(|specification| specification.id == specification_id)
+            .cloned()
+            .ok_or(CoreError::NotFound("specification"))?;
+        let binding = core
+            .specification_code_binding(&context, &specification_id)
+            .cloned()
+            .filter(|binding| !binding.path.is_empty())
+            .ok_or(CoreError::NotFound("specification_code_binding"))?;
+        let relation = core
+            .service_repository(&context, &specification.service_id)
+            .ok_or(CoreError::NotFound("service_repository"))?;
+        let repository = core.repository(&context, &relation.repository_id).ok_or(CoreError::NotFound("repository"))?;
+        let credential = repository_credential(&inner, &context, &repository.provider)?;
+        let last_synced_commit = if specification.kind == SpecificationKind::Dbml {
+            inner
+                .store
+                .dbml_sync_attempts(&context, &specification_id, &binding, true)?
+                .into_iter()
+                .find_map(|record| record.snapshot.map(|snapshot| snapshot.resolved_commit))
+        } else {
+            core.list_repository_snapshots(&context, &relation.repository_id)
+                .into_iter()
+                .find(|snapshot| snapshot.source_ref == binding.ref_name)
+                .map(|snapshot| snapshot.resolved_commit.clone())
+        };
+        (binding, repository.canonical_url.clone(), credential, last_synced_commit)
+    };
+
+    let ref_kind = binding.ref_kind;
+    let ref_name = binding.ref_name.clone();
+    let repository_url_for_task = repository_url.clone();
+    let remote_commit = if matches!(ref_kind, SpecificationRefKind::Commit) {
+        // Commit pins are immutable; a remote probe cannot reveal updates.
+        None
+    } else {
+        let commit = tokio::task::spawn_blocking(move || {
+            let provider_root = std::env::temp_dir().join(format!("specx-remote-status-{}", uuid::Uuid::new_v4()));
+            let result = (|| {
+                let provider = CommandGitProvider::new(&provider_root)?.with_credential(credential);
+                provider.resolve_remote_commit(&repository_url_for_task, ref_kind, &ref_name)
+            })();
+            let _ = std::fs::remove_dir_all(&provider_root);
+            result.map_err(ApiError::from)
+        })
+        .await
+        .map_err(|_| ApiError::RepositorySyncFailed)??;
+        Some(commit)
+    };
+    let has_update = remote_commit.is_some() && remote_commit != last_synced_commit;
+    Ok(Json(SpecificationRemoteStatusResponse {
+        remote_commit,
+        last_synced_commit,
+        has_update,
+        checked_at: Utc::now().to_rfc3339(),
+    }))
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+struct SpecificationSyncPreviewResponse {
+    preview_token: String,
+    resolved_commit: String,
+    manifest_hash: String,
+    path: String,
+    remote_content: String,
+    remote_content_hash: String,
+    current_content_hash: String,
+    changed: bool,
+    provider_version: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/specifications/{specification_id}/sync-preview",
+    params(("specification_id" = String, Path)),
+    responses((status = 200, body = SpecificationSyncPreviewResponse), (status = 404, body = ErrorResponse), (status = 422, body = ErrorResponse), (status = 502, body = ErrorResponse)),
+    tag = "code"
+)]
+async fn preview_specification_sync(
+    State(state): State<ApiState>,
+    Path(specification_id): Path<Id>,
+    headers: HeaderMap,
+) -> Result<Json<SpecificationSyncPreviewResponse>, ApiError> {
+    let context = request_context(&headers)?;
+    let (binding, repository_url, credential, specification) = {
+        let mut inner = state.inner.lock().await;
+        let core = load_core(&mut inner, &context)?;
+        let specification = core
+            .list_specifications(&context)
+            .into_iter()
+            .find(|specification| specification.id == specification_id)
+            .cloned()
+            .ok_or(CoreError::NotFound("specification"))?;
+        let binding = core
+            .specification_code_binding(&context, &specification_id)
+            .cloned()
+            .filter(|binding| !binding.path.is_empty())
+            .ok_or(CoreError::NotFound("specification_code_binding"))?;
+        let relation = core
+            .service_repository(&context, &specification.service_id)
+            .ok_or(CoreError::NotFound("service_repository"))?;
+        let repository = core.repository(&context, &relation.repository_id).ok_or(CoreError::NotFound("repository"))?;
+        let credential = repository_credential(&inner, &context, &repository.provider)?;
+        (binding, repository.canonical_url.clone(), credential, specification)
+    };
+
+    let fetched =
+        fetch_repository_snapshot(repository_url, binding.ref_kind, binding.ref_name.clone(), credential).await?;
+    let content = if specification.kind == SpecificationKind::Dbml {
+        snapshot_dbml(&fetched, &binding.path)?
+    } else {
+        let file = fetched.files.iter().find(|file| file.path == binding.path).ok_or(ApiError::NotFound)?;
+        let text = std::str::from_utf8(&file.content).map_err(|_| ApiError::RepositorySyncFailed)?;
+        specx_formats::normalize_line_endings(text)
+    };
+    let current_content_hash = specification.content_hash.clone();
+    let preview_token = sync_preview_token(&specification, &binding, &fetched.resolved_commit);
+    let remote_content_hash = format!("sha256:{:x}", Sha256::digest(content.as_bytes()));
+    let changed = remote_content_hash != current_content_hash;
+    Ok(Json(SpecificationSyncPreviewResponse {
+        preview_token,
+        resolved_commit: fetched.resolved_commit,
+        manifest_hash: fetched.manifest_hash,
+        path: binding.path,
+        remote_content: content,
+        remote_content_hash,
+        current_content_hash,
+        changed,
+        provider_version: fetched.provider_version,
+    }))
 }
 
 #[utoipa::path(
@@ -4745,7 +5113,7 @@ async fn link_service_repository(
     delete,
     path = "/services/{service_id}/repository",
     params(("service_id" = String, Path), ("If-Match" = String, Header)),
-    responses((status = 204), (status = 404, body = ErrorResponse), (status = 412, body = ErrorResponse), (status = 428, body = ErrorResponse)),
+    responses((status = 204), (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 412, body = ErrorResponse), (status = 428, body = ErrorResponse)),
     tag = "code"
 )]
 async fn unlink_service_repository(
@@ -4956,6 +5324,8 @@ pub struct CreateSpecificationSourceRequest {
     #[schema(value_type = String)]
     pub ref_kind: SpecificationRefKind,
     pub ref_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_commit: Option<String>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -4968,6 +5338,9 @@ pub struct UpdateSpecificationRequest {
 fn validate_specification_content(kind: SpecificationKind, content: &str) -> Result<(), ApiError> {
     if kind == SpecificationKind::OpenApi {
         specx_formats::parse_openapi(content).map_err(|_| ApiError::InvalidInput)?;
+    }
+    if kind == SpecificationKind::Dbml {
+        specx_formats::dbml::parse(content).map_err(|_| ApiError::Core(CoreError::InvalidDbml))?;
     }
     Ok(())
 }
@@ -4992,6 +5365,9 @@ fn validate_specification_content(kind: SpecificationKind, content: &str) -> Res
         (status = 409, description = "Idempotency key was already used with a different request", body = ErrorResponse),
         (status = 429, description = "Actor request rate exceeded", body = ErrorResponse),
         (status = 404, description = "Service does not exist", body = ErrorResponse),
+        (status = 412, description = "The DBML source or a write precondition changed", body = ErrorResponse),
+        (status = 428, description = "A DBML repository source requires a preview commit", body = ErrorResponse),
+        (status = 502, description = "The repository could not be synchronized", body = ErrorResponse),
         (status = 422, description = "Invalid specification", body = ErrorResponse),
         (status = 500, description = "Storage failure", body = ErrorResponse)
     ),
@@ -5026,6 +5402,7 @@ async fn create_specification(
     let kind = match kind.unwrap_or(SpecificationKindResponse::Markdown) {
         SpecificationKindResponse::Markdown => SpecificationKind::Markdown,
         SpecificationKindResponse::Openapi => SpecificationKind::OpenApi,
+        SpecificationKindResponse::Dbml => SpecificationKind::Dbml,
     };
     if let Some(source) = &source {
         if source.ref_kind == SpecificationRefKind::Commit {
@@ -5034,10 +5411,23 @@ async fn create_specification(
         match kind {
             SpecificationKind::Markdown => specx_controller::validate_markdown_path(&source.path),
             SpecificationKind::OpenApi => specx_controller::validate_openapi_path(&source.path),
+            SpecificationKind::Dbml => specx_controller::validate_dbml_path(&source.path),
         }
         .map_err(|_| ApiError::InvalidInput)?;
     }
-    let source_content = if state.repository_validation {
+    let dbml_source = if kind == SpecificationKind::Dbml {
+        if let Some(source) = &source {
+            Some(load_dbml_source(&state, &context, &service_id, source).await?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let source_content = if let Some(dbml_source) = &dbml_source {
+        check_dbml_commit(source.as_ref().and_then(|source| source.expected_commit.as_deref()), &dbml_source.snapshot)?;
+        Some(dbml_source.content.clone())
+    } else if state.repository_validation {
         if let Some(source) = &source {
             let (repository_url, credential) = {
                 let mut inner = state.inner.lock().await;
@@ -5071,12 +5461,31 @@ async fn create_specification(
     validate_specification_content(kind, &effective_content)?;
     let mut inner = state.inner.lock().await;
     let mut core = load_core(&mut inner, &context)?;
-    let title = if title.trim().is_empty() {
+    if let Some(record) = check_idempotency(&inner.store, descriptor.as_ref())? {
+        let specification = core
+            .list_specifications(&context)
+            .into_iter()
+            .find(|item| item.id == record.resource_id)
+            .cloned()
+            .ok_or(ApiError::IdempotencyConflict)?;
+        let response = SpecificationResponse::from(specification);
+        let etag = response.etag.clone();
+        return Ok(response_with_etag(response, etag));
+    }
+    if let Some(source) = &dbml_source
+        && core.service_repository(&context, &service_id) != Some(&source.repository)
+    {
+        return Err(ApiError::PreconditionFailed);
+    }
+    if kind == SpecificationKind::Dbml && core.list_specifications(&context).iter().any(|item| item.id == id) {
+        return Err(ApiError::IdempotencyConflict);
+    }
+    let title = if title.trim().is_empty() || dbml_source.is_some() {
         source
             .as_ref()
             .and_then(|source| source.path.rsplit('/').next())
             .map(|name| {
-                [".markdown", ".md", ".openapi", ".yaml", ".yml", ".json"]
+                [".markdown", ".md", ".openapi", ".yaml", ".yml", ".json", ".dbml"]
                     .iter()
                     .find_map(|extension| name.strip_suffix(extension))
                     .unwrap_or(name)
@@ -5102,11 +5511,12 @@ async fn create_specification(
         },
     )?;
     let specification_id = specification.id.clone();
+    let mut transition = None;
     if let Some(source) = source {
         let relation = core
             .service_repository(&context, &specification.service_id)
             .ok_or(CoreError::NotFound("service_repository"))?;
-        core.set_specification_code_binding(
+        let binding = core.set_specification_code_binding(
             &context,
             SpecificationCodeBinding {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -5121,14 +5531,31 @@ async fn create_specification(
                 updated_at: specification.updated_at.clone(),
             },
         )?;
+        if let Some(source) = dbml_source {
+            transition = Some(dbml_source_transition(&context, None, binding, source.snapshot, Some(1), "create")?);
+        }
     }
     let audit = audit_event(&context, &headers, "create", "specification", &specification_id);
-    inner.store.persist_core_with_audit_and_idempotency(
-        &core,
-        &context,
-        Some(&audit),
-        durable_idempotency(descriptor.as_ref(), &context, "specification", &specification_id),
-    )?;
+    let idempotency = durable_idempotency(descriptor.as_ref(), &context, "specification", &specification_id);
+    if kind == SpecificationKind::Dbml {
+        if !inner.store.create_dbml_specification(&context, &specification, &audit, idempotency, transition.as_ref())? {
+            if let Some(record) = check_idempotency(&inner.store, descriptor.as_ref())? {
+                let core = load_core(&mut inner, &context)?;
+                let item = core
+                    .list_specifications(&context)
+                    .into_iter()
+                    .find(|item| item.id == record.resource_id)
+                    .cloned()
+                    .ok_or(ApiError::IdempotencyConflict)?;
+                let response = SpecificationResponse::from(item);
+                let etag = response.etag.clone();
+                return Ok(response_with_etag(response, etag));
+            }
+            return Err(ApiError::PreconditionFailed);
+        }
+    } else {
+        inner.store.persist_core_with_audit_and_idempotency(&core, &context, Some(&audit), idempotency)?;
+    }
     inner.seed_core = None;
     let persisted_core = inner.store.load_core(&context)?;
     let specification = persisted_core
@@ -5137,7 +5564,8 @@ async fn create_specification(
         .find(|value| value.id == specification_id)
         .cloned()
         .ok_or(CoreError::NotFound("specification"))?;
-    if let Some(binding) = persisted_core.specification_code_binding(&context, &specification_id)
+    if transition.is_none()
+        && let Some(binding) = persisted_core.specification_code_binding(&context, &specification_id)
         && binding.ref_kind == SpecificationRefKind::Branch
         && !binding.path.is_empty()
         && let Some(relation) = persisted_core.service_repository(&context, &specification.service_id)
@@ -5264,7 +5692,7 @@ async fn delete_specification(
     if core.specification_code_binding(&context, &specification_id).is_some_and(|binding| !binding.path.is_empty()) {
         return Err(CoreError::ManagedSpecification.into());
     }
-    let current_etag = SpecificationResponse::from(specification).etag;
+    let current_etag = SpecificationResponse::from(specification.clone()).etag;
     let expected_etags: Vec<_> = headers.get_all(IF_MATCH).iter().filter_map(|value| value.to_str().ok()).collect();
     if expected_etags.is_empty() {
         return Err(ApiError::PreconditionRequired);
@@ -5273,7 +5701,13 @@ async fn delete_specification(
         return Err(ApiError::PreconditionFailed);
     }
     let audit = audit_event(&context, &headers, "delete", "specification", &specification_id);
-    inner.store.delete_specification(&context, &specification_id, &audit)?;
+    if specification.kind == SpecificationKind::Dbml {
+        if !inner.store.delete_dbml_specification_if_current(&context, &specification, &audit)? {
+            return Err(ApiError::PreconditionFailed);
+        }
+    } else {
+        inner.store.delete_specification(&context, &specification_id, &audit)?;
+    }
     inner.seed_core = None;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -5389,7 +5823,7 @@ fn response_with_etag<T: Serialize>(value: T, etag: String) -> Response {
 #[openapi(
     info(title = "specX API", version = "1.0.0", description = "Service catalog and specification API."),
     servers((url = "/api/specx")),
-        paths(execute_agent_request, cancel_agent_request, list_openapi_publications, create_openapi_publication, revoke_openapi_publication, preview_openapi_publication, get_public_openapi_document, health, ready, metrics, get_access, get_catalog, list_workspaces, create_workspace, update_workspace, delete_workspace, list_members, set_member_role, revoke_member, list_invitations, create_invitation, revoke_invitation, accept_invitation, list_groups, update_group, reorder_groups, delete_group, list_tags, update_tag, delete_tag, list_services, list_specifications, list_specification_revisions, get_specification_revision, restore_specification_revision, get_specification_code_binding, set_specification_code_binding, delete_specification_code_binding, get_specification_sync_status, sync_specification, discover_repository_files, discover_repository_refs, enqueue_repository_reconcile, get_controller_task, repository_webhook, get_openapi_provider, update_openapi_settings, enable_openapi_mock, disable_openapi_mock, serve_openapi_mock, list_openapi_environments, create_openapi_environment, update_openapi_environment, delete_openapi_environment, resolve_openapi_environment, list_secrets, create_secret, update_secret, delete_secret, list_integrations, create_integration, create_group, create_tag, create_service, update_service, set_service_archived, delete_service, list_code_sources, create_code_source, update_code_source, delete_code_source, get_service_repository, link_service_repository, unlink_service_repository, list_service_code_bindings, create_code_binding, update_code_binding, delete_code_binding, create_specification, update_specification, delete_specification, list_backups, create_backup, restore_backup),
+        paths(execute_agent_request, cancel_agent_request, list_openapi_publications, create_openapi_publication, revoke_openapi_publication, preview_openapi_publication, get_public_openapi_document, health, ready, metrics, get_access, get_catalog, validate_dbml, preview_repository_dbml, get_dbml_model, list_workspaces, create_workspace, update_workspace, delete_workspace, list_members, set_member_role, revoke_member, list_invitations, create_invitation, revoke_invitation, accept_invitation, list_groups, update_group, reorder_groups, delete_group, list_tags, update_tag, delete_tag, list_services, list_specifications, list_specification_revisions, get_specification_revision, restore_specification_revision, get_specification_code_binding, set_specification_code_binding, delete_specification_code_binding, list_service_specification_code_bindings, get_specification_sync_status, get_specification_remote_status, preview_specification_sync, sync_specification, discover_repository_files, discover_repository_refs, enqueue_repository_reconcile, get_controller_task, repository_webhook, get_openapi_provider, update_openapi_settings, enable_openapi_mock, disable_openapi_mock, serve_openapi_mock, list_openapi_environments, create_openapi_environment, update_openapi_environment, delete_openapi_environment, resolve_openapi_environment, list_secrets, create_secret, update_secret, delete_secret, list_integrations, create_integration, create_group, create_tag, create_service, update_service, set_service_archived, delete_service, list_code_sources, create_code_source, update_code_source, delete_code_source, get_service_repository, link_service_repository, unlink_service_repository, list_service_code_bindings, create_code_binding, update_code_binding, delete_code_binding, create_specification, update_specification, delete_specification, list_backups, create_backup, restore_backup),
     components(schemas(
         AgentRequestDto, AgentResponseDto, AgentTimingDto, AgentNetworkDto, AgentTlsDto,
         HealthResponse,
@@ -5399,6 +5833,7 @@ fn response_with_etag<T: Serialize>(value: T, etag: String) -> Response {
         TagPageResponse,
         SpecificationPageResponse,
         SpecificationSyncResponse,
+        DbmlSyncAttemptResponse,
         RepositoryDiscoveryQuery,
         RepositoryFileResponse,
         RepositoryDiscoveryResponse,
@@ -5430,6 +5865,8 @@ fn response_with_etag<T: Serialize>(value: T, etag: String) -> Response {
         PublicOpenApiDocument,
         SpecificationRevisionPageResponse,
         SpecificationRevisionResponse,
+        SpecificationRemoteStatusResponse,
+        SpecificationSyncPreviewResponse,
         ServicePageResponse,
         WorkspaceRole,
         WorkspaceResponse,
@@ -5459,6 +5896,7 @@ fn response_with_etag<T: Serialize>(value: T, etag: String) -> Response {
         ServiceRepositoryResponse,
         LinkServiceRepositoryRequest,
         SpecificationCodeBindingResponse,
+        SpecificationCodeBindingPageResponse,
         SetSpecificationCodeBindingRequest,
         SpecificationKindResponse,
         SpecificationResponse,
@@ -5483,7 +5921,7 @@ fn response_with_etag<T: Serialize>(value: T, etag: String) -> Response {
         (name = "workspaces", description = "Workspace metadata and membership access"),
         (name = "members", description = "Workspace member roles and access")
         ,(name = "backups", description = "Server-owned specX SQLite snapshots"),
-        (name = "openapi", description = "OpenAPI provider settings and environments")
+        (name = "openapi", description = "OpenAPI provider settings and environments"),
     )
 )]
 pub struct ApiDoc;

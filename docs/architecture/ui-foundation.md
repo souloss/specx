@@ -14,10 +14,10 @@ Web 与 Tauri 共用 `apps/desktop`。基础层提供界面控件、主题、语
 | `components/settings/` | 分类设置、外观和快捷键 | 用户可见文本必须进入双语资源 |
 | `composables/` | 主题、拖放、面板尺寸、滚动和快捷键生命周期 | DOM 监听需在卸载时清理 |
 | `lib/app/`、`lib/common/`、`lib/editor/` | 偏好、几何工具、快捷键与展示格式 | 纯逻辑优先，避免依赖组件实例 |
-| `lib/sidebar/`、`lib/specifications/` | 目录视图和规范类型适配 | 不持有持久化真相 |
-| `stores/` | 页面状态与领域命令 | 通过 backend client 调用服务端事实 |
+| `lib/sidebar/`、`lib/specifications/` | 目录视图和规范 Provider 协议/注册表 | 不持有持久化真相 |
+| `stores/` | 页面状态与领域命令；provider 专属状态放独立子 store | 通过 backend client 调用服务端事实 |
 | `lib/backend/` | HTTP/Tauri transport、错误解析和请求类型 | 两种 Host 遵守同一 API 契约 |
-| `i18n/`、`styles/` | 中英文资源、tokens、主题和布局样式 | 不硬编码用户可见文本或重复主题状态 |
+| `i18n/`、`styles/` | 中英文资源、tokens、主题和布局样式 | 不硬编码用户可见文本；颜色/半径/阴影/层级一律用 token，不写死十六进制值 |
 
 依赖方向为组件 → store → client/纯函数 → transport。前端不访问数据库。服务、
 分组、标签、规范和修订由 API 管理；主题、字体、语言、快捷键、筛选和面板尺寸
@@ -27,6 +27,9 @@ Web 与 Tauri 共用 `apps/desktop`。基础层提供界面控件、主题、语
 
 - 普通文字提示统一使用 `AppTooltip.vue`，延迟 300ms、默认位于触发元素下方，
   浮层不接收指针事件。带操作的内容使用菜单或对话框。
+- 瞬时反馈统一走 `useToast()` 队列：最多同时堆叠 4 条，按 `success`/`error`/`info`
+  变体显示语义色指示点，进入/退出有过渡动画；组件内不再自建成功文案 span。
+  需要内联上下文的校验错误保留在原位展示。
 - 顶栏主题按钮只在浅色与深色之间直接切换；跟随系统属于设置中的持久化选项，
   选择后仍响应系统外观变化，不在顶栏重复提供下拉选择。
 - `LightTooltip.vue` 负责普通提示的固定方向、300ms 延迟、关闭延迟、视口边界调整
@@ -35,6 +38,10 @@ Web 与 Tauri 共用 `apps/desktop`。基础层提供界面控件、主题、语
   Overlay traffic light；平台差异集中在 `useWindowControls` 与 Tauri Host，不散落在业务组件。
 - 快捷键从 `shortcutRegistry.ts` 单一注册表派生运行逻辑、提示和设置界面。每项
   动作需声明分类、翻译 key 和默认组合；修改、停用、重置和冲突行为需保持一致。
+- 浮层层级统一走 token：对话框 `--specx-dialog-top-z-index`、浮层（菜单/提示/右键
+  菜单）`--specx-floating-layer-z-index`、toast `--specx-toast-z-index`；不写死
+  9999 等数值。语义状态色用 `--success`/`--warning`/`--destructive`/`--info` 及其
+  Tailwind 别名，HTTP 方法色用 `--method-*`。
 - 分组与服务创建通过队列显示待保存节点。确认后合并服务端响应和 ETag；失败
   保留草稿，重试复用原 ID、请求内容和幂等键，不刷新整个目录。
 - 主题、字体和语言使用 SpecX 自己的本地存储键。不要复用其他应用的存储命名、

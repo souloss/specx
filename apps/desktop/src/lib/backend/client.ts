@@ -4,15 +4,21 @@ import type { Catalog, Group, Service, Specification } from "../../types/domain"
 import type {
   AuthResponse,
   CatalogResponse,
+  DbmlValidation,
+  DbmlRepositoryPreview,
+  SpecificationSourceInput,
   TagResponse,
   CodeSourcePageResponse,
   CodeSourceResponse,
   ServiceCodeBindingPageResponse,
   ServiceCodeBindingResponse,
+  SpecificationCodeBindingPageResponse,
   ServiceRepositoryResponse,
   SpecificationCodeBindingResponse,
   SpecificationRefKind,
+  SpecificationRemoteStatusResponse,
   SpecificationResponse,
+  SpecificationSyncPreviewResponse,
   SpecificationSyncResponse,
   RepositoryDiscoveryResponse,
   RepositoryRefsResponse,
@@ -207,17 +213,27 @@ export const specxApi = {
   getSpecificationCodeBinding(workspaceId: string, specificationId: string) {
     return request<SpecificationCodeBindingResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/code-binding`, {}, workspaceId);
   },
-  setSpecificationCodeBinding(workspaceId: string, specificationId: string, refKind: SpecificationRefKind, refName: string, path: string, etag?: string) {
-    return request<SpecificationCodeBindingResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/code-binding`, { method: "PUT", headers: etag ? { "if-match": etag } : {}, body: { path, refKind, refName } }, workspaceId);
+  listSpecificationCodeBindings(workspaceId: string, serviceId: string) {
+    return request<SpecificationCodeBindingPageResponse>(`/api/specx/services/${encodeURIComponent(serviceId)}/specification-code-bindings`, {}, workspaceId);
+  },
+  setSpecificationCodeBinding(workspaceId: string, specificationId: string, refKind: SpecificationRefKind, refName: string, path: string, etag?: string, options?: { expectedCommit: string; specificationEtag: string }) {
+    return request<SpecificationCodeBindingResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/code-binding`, { method: "PUT", headers: etag ? { "if-match": etag } : {}, body: { path, refKind, refName, ...options } }, workspaceId);
   },
   deleteSpecificationCodeBinding(workspaceId: string, specificationId: string, etag: string) {
     return request<void>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/code-binding`, { method: "DELETE", headers: { "if-match": etag } }, workspaceId);
   },
-  syncSpecification(workspaceId: string, specificationId: string) {
-    return request<SpecificationSyncResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/sync`, { method: "POST" }, workspaceId);
+  syncSpecification(workspaceId: string, specificationId: string, previewToken?: string) {
+    const query = previewToken ? `?${new URLSearchParams({ previewToken })}` : "";
+    return request<SpecificationSyncResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/sync${query}`, { method: "POST" }, workspaceId);
   },
   getSpecificationSyncStatus(workspaceId: string, specificationId: string) {
     return request<SpecificationSyncResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/sync-status`, {}, workspaceId);
+  },
+  getSpecificationRemoteStatus(workspaceId: string, specificationId: string) {
+    return request<SpecificationRemoteStatusResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/remote-status`, {}, workspaceId);
+  },
+  previewSpecificationSync(workspaceId: string, specificationId: string) {
+    return request<SpecificationSyncPreviewResponse>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/sync-preview`, {}, workspaceId);
   },
   discoverRepositoryFiles(workspaceId: string, repositoryId: string, refKind: SpecificationRefKind, refName: string) {
     const query = new URLSearchParams({ refKind, refName });
@@ -269,6 +285,15 @@ export const specxApi = {
     return request<TagResponse>("/api/specx/tags", { method: "POST", headers: { "idempotency-key": idempotencyKey("tag") }, body: tag }, workspaceId);
   },
 
+  validateDbml(workspaceId: string, serviceId: string, content: string) {
+    return request<DbmlValidation>(`/api/specx/services/${encodeURIComponent(serviceId)}/dbml/validate`, { method: "POST", body: { content } }, workspaceId);
+  },
+  previewRepositoryDbml(workspaceId: string, serviceId: string, source: SpecificationSourceInput) {
+    return request<DbmlRepositoryPreview>(`/api/specx/services/${encodeURIComponent(serviceId)}/dbml/repository-preview`, { method: "POST", body: source }, workspaceId);
+  },
+  getDbmlModel(workspaceId: string, specificationId: string, version: number) {
+    return request<DbmlValidation>(`/api/specx/specifications/${encodeURIComponent(specificationId)}/revisions/${version}/dbml-model`, {}, workspaceId);
+  },
   createSpecification(
     workspaceId: string,
     input: {
@@ -276,15 +301,16 @@ export const specxApi = {
       serviceId: string;
       title: string;
       content: string;
-      kind?: "markdown" | "openapi";
-      source?: { path: string; refKind: SpecificationRefKind; refName: string };
+      kind?: Specification["kind"];
+      source?: SpecificationSourceInput;
     },
+    key = idempotencyKey("specification"),
   ) {
     return request<SpecificationResponse>(
       "/api/specx/specifications",
       {
         method: "POST",
-        headers: { "idempotency-key": idempotencyKey("specification") },
+        headers: { "idempotency-key": key },
         body: input,
       },
       workspaceId,

@@ -10,6 +10,7 @@
     "test": "vitest run",
     "lint": "oxlint src --tsconfig tsconfig.json",
     "check:dev-styles": "node scripts/check-dev-styles.mjs",
+    "check:design-tokens": "node scripts/check-design-tokens.mjs",
     "format": "oxfmt src scripts vite.config.ts",
     "format:check": "oxfmt --check src scripts vite.config.ts"
   },

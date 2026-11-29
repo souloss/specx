@@ -16,24 +16,21 @@
   --specx-viewport-height: 100vh;
   --specx-dialog-top-z-index: 50;
   --specx-floating-layer-z-index: 60;
+  --specx-toast-z-index: 70;
   --bg: var(--background);
   --surface: var(--card);
   --surface-muted: var(--muted);
   --text: var(--foreground);
   --shadow: 0 2px 8px rgb(0 0 0 / 0.025);
-  --specx-radius-default: 4px;
-  --specx-radius-sm: 3px;
-  --specx-radius-md: 4px;
-  --specx-radius-lg: 6px;
-  --specx-radius-xl: 8px;
-  --specx-radius-fixed-4: 4px;
-  --specx-radius-fixed-5: 5px;
-  --specx-radius-fixed-6: 6px;
+  --shadow-elevated: 0 12px 32px rgb(0 0 0 / 0.12);
 }
 @supports (height: 100dvh) {
   :root {
     --specx-viewport-height: min(100vh, 100dvh);
   }
+}
+.dark {
+  --shadow-elevated: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 * {
   box-sizing: border-box;
@@ -319,19 +316,73 @@ html.dark .specx-panel {
   border-radius: 8px;
   background: var(--card);
 }
-.toast {
+.toast-stack {
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 100;
+  z-index: var(--specx-toast-z-index);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
   max-width: min(560px, 90vw);
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 11px 15px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--specx-radius-md);
   color: var(--popover-foreground);
   background: var(--popover);
-  box-shadow: 0 4px 20px rgb(0 0 0 / 0.12);
+  box-shadow: var(--shadow-elevated);
   font-size: 12px;
+  pointer-events: auto;
+}
+.toast-indicator {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+}
+.toast[data-variant="success"] .toast-indicator {
+  background: var(--success);
+}
+.toast[data-variant="error"] .toast-indicator {
+  background: var(--destructive);
+}
+.toast[data-variant="info"] .toast-indicator {
+  background: var(--info);
+}
+.toast-message {
+  min-width: 0;
+}
+.toast-action {
+  margin-left: 4px;
+  text-decoration: underline;
+  color: var(--foreground);
+}
+.toast-close {
+  margin-left: 4px;
+  padding: 0 2px;
+  color: var(--muted-foreground);
+}
+.toast-enter-active,
+.toast-leave-active {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+.toast-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
 }
 .button {
   display: inline-flex;
@@ -414,22 +465,14 @@ html.dark .specx-panel {
   }
 }
 
-/* Shared menu surfaces */
+/* Shared menu surfaces: rendered from theme tokens so every palette applies. */
 .cn-menu-translucent {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  background-color: rgb(255 255 255) !important;
-  background-color: oklch(1 0 0) !important;
+  background-color: var(--popover) !important;
   box-shadow: none !important;
-  border: 0.5px solid rgb(0 0 0 / 0.12) !important;
-  border: 0.5px solid oklch(0 0 0 / 0.12) !important;
+  border: 0.5px solid var(--border) !important;
   --tw-ring-shadow: none !important;
-}
-.dark .cn-menu-translucent {
-  background-color: rgb(23 23 23) !important;
-  background-color: oklch(0.205 0 0) !important;
-  border-color: rgb(255 255 255 / 0.1) !important;
-  border-color: oklch(1 0 0 / 0.1) !important;
 }
 
 [data-slot="context-menu-content"],
@@ -438,21 +481,10 @@ html.dark .specx-panel {
 [data-slot="dropdown-menu-sub-content"],
 [data-slot="select-content"],
 .cn-menu-translucent {
-  background-color: rgb(255, 255, 255) !important;
-  border: 1px solid rgba(0, 0, 0, 0.1) !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12) !important;
+  background-color: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-elevated) !important;
   --tw-ring-color: transparent !important;
   --tw-ring-shadow: 0 0 transparent !important;
   --tw-shadow: 0 0 transparent !important;
-}
-
-.dark [data-slot="context-menu-content"],
-.dark [data-slot="context-menu-sub-content"],
-.dark [data-slot="dropdown-menu-content"],
-.dark [data-slot="dropdown-menu-sub-content"],
-.dark [data-slot="select-content"],
-.dark .cn-menu-translucent {
-  background-color: rgb(23, 23, 23) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
 }

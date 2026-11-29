@@ -21,7 +21,7 @@ function readFileText(file: File): Promise<string> {
 export async function readSpecificationFile(file: File, kind: SpecificationKind): Promise<ImportedSpecificationFile> {
   const extension = specificationFileExtension(file.name, kind);
   if (!extension) throw new Error("unsupported_type");
-  if (file.size > 5 * 1024 * 1024) throw new Error("too_large");
+  if (file.size > (kind === "dbml" ? 512 : 5 * 1024) * 1024) throw new Error("too_large");
 
   const content = await readFileText(file);
   const inspected = specificationType(kind).file.inspect?.(content, extension);

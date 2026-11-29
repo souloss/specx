@@ -9,12 +9,14 @@ import { environmentDraft, environmentExport, environmentInput, type Environment
 import { useEnvironmentContextStore } from "@/stores/environmentContextStore";
 import { useEnvironmentLocalValues } from "@/stores/environmentLocalValues";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useOpenApiStore } from "@/stores/specifications/openapi";
 import EnvironmentEditor from "./EnvironmentEditor.vue";
 import EnvironmentManager from "../../../environments/EnvironmentManager.vue";
 
 const props = defineProps<{ serviceId: string }>();
 const context = useEnvironmentContextStore();
 const workspace = useWorkspaceStore();
+const openapi = useOpenApiStore();
 const localValues = useEnvironmentLocalValues();
 const selectedId = ref<string | null>(null);
 const drafts = ref<Record<string, EnvironmentDraft>>({});
@@ -28,7 +30,7 @@ const open = computed({
     if (!busy.value) context.settingsOpen = value;
   },
 });
-const environments = computed(() => workspace.openApiProviderFor(props.serviceId)?.environments ?? []);
+const environments = computed(() => openapi.openApiProviderFor(props.serviceId)?.environments ?? []);
 const items = computed(() => [...environments.value.map((item) => drafts.value[item.id] ?? item), ...Object.values(drafts.value).filter((item) => !environments.value.some((environment) => environment.id === item.id))]);
 const deleteItem = computed(() => items.value.find((item) => item.id === deleteId.value));
 const draft = computed({
@@ -102,7 +104,7 @@ async function save(close: boolean) {
   saved.value = false;
   try {
     const input = environmentInput(value);
-    const result = value.slug ? await workspace.updateOpenApiEnvironment(props.serviceId, value.id, { ...input, slug: value.slug }) : await workspace.createOpenApiEnvironment(props.serviceId, { ...input, id: value.id, slug: value.id });
+    const result = value.slug ? await openapi.updateOpenApiEnvironment(props.serviceId, value.id, { ...input, slug: value.slug }) : await openapi.createOpenApiEnvironment(props.serviceId, { ...input, id: value.id, slug: value.id });
     localValues.replace(
       localScope(result.id),
       value.variables.map((row) => ({ ...row, key: row.key.trim() })),
@@ -123,7 +125,7 @@ async function remove() {
   busy.value = true;
   error.value = "";
   try {
-    if (environments.value.some((item) => item.id === id)) await workspace.deleteOpenApiEnvironment(props.serviceId, id);
+    if (environments.value.some((item) => item.id === id)) await openapi.deleteOpenApiEnvironment(props.serviceId, id);
     localValues.replace(localScope(id), []);
     localValues.replaceScriptValues(localScope(id), {});
     delete drafts.value[id];

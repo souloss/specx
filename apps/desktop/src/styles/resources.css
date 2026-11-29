@@ -106,8 +106,8 @@
   font-weight: 600;
 }
 .mock-status-enabled {
-  color: #047857;
-  background: color-mix(in srgb, #10b981 12%, var(--surface));
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
 }
 .mock-status-disabled {
   color: var(--muted-foreground);
@@ -203,14 +203,14 @@
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #16a34a;
-  box-shadow: 0 0 0 3px color-mix(in srgb, #16a34a 15%, transparent);
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 15%, transparent);
 }
 .environment-default {
   padding: 3px 7px;
   border-radius: 999px;
-  color: #15803d;
-  background: #dcfce7;
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
   font-size: 10px;
   font-weight: 600;
 }
@@ -309,7 +309,7 @@
   font-size: 10px;
 }
 .schema-summary-property b {
-  color: #e11d48;
+  color: var(--destructive);
   font-size: 12px;
 }
 .schema-summary-more {
@@ -393,7 +393,7 @@
   font-size: 10px;
 }
 .schema-required {
-  color: #e11d48;
+  color: var(--destructive);
   font-size: 10px;
 }
 .schema-field-description {
@@ -495,12 +495,6 @@
 .openapi-operation-tabs::-webkit-scrollbar {
   display: none;
 }
-.openapi-operation-page,
-.openapi-workbench-surface {
-  --primary: #9373f5;
-  --primary-foreground: #fff;
-  --ring: #b39aff;
-}
 .openapi-operation-page {
   display: flex;
   width: 100%;
@@ -509,22 +503,14 @@
   min-height: 0;
   flex-direction: column;
 }
-:is(.openapi-operation-page, .openapi-workbench-surface):not(:is(.dark *, [data-appearance="dark"] *)) {
-  --foreground: #344054;
-  --muted-foreground: #6b778c;
-  --border: #eef0f4;
-  --surface-muted: #f7f8fa;
-  --accent: #f3f0fc;
-  color: var(--foreground);
-}
 .openapi-tab-count {
   display: inline-flex;
   min-width: 14px;
   justify-content: center;
   margin-inline-start: 4px;
   border-radius: 7px;
-  color: #27ae73;
-  background: color-mix(in srgb, #27ae73 6%, transparent);
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 8%, transparent);
   font-size: 10px;
 }
 .openapi-operation-header {
@@ -690,7 +676,7 @@
   inset: 2px auto 2px 2px;
   width: 12px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--background);
   box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
   content: "";
 }
@@ -935,7 +921,7 @@
   background: var(--surface-muted);
 }
 .openapi-design-operation-toolbar .openapi-design-method-control .field-control {
-  color: var(--success, #16a34a);
+  color: var(--success);
   font-weight: 700;
 }
 .openapi-design-copy-path {
@@ -952,7 +938,7 @@
   background: var(--surface-muted);
 }
 .openapi-design-copy-path.copied {
-  color: var(--success, #16a34a);
+  color: var(--success);
 }
 .openapi-design-copy-path.failed {
   color: var(--destructive);
@@ -1143,8 +1129,8 @@
   background: var(--surface-muted);
 }
 .openapi-design-message.success {
-  color: var(--success, #15803d);
-  border-color: color-mix(in srgb, var(--success, #15803d) 25%, var(--border));
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 25%, var(--border));
 }
 .openapi-design-message.error {
   color: var(--destructive);
@@ -1555,7 +1541,7 @@ textarea.field-control.openapi-design-textarea {
   line-height: 1.5;
 }
 .openapi-design-schema-notice.readonly {
-  border-color: var(--warning, #b7791f);
+  border-color: var(--warning);
 }
 .schema-design-node {
   display: grid;
@@ -1987,7 +1973,7 @@ textarea.field-control.openapi-design-textarea {
   width: 8ch;
 }
 .openapi-design-response-status.success .field-control {
-  color: var(--success, #15803d);
+  color: var(--success);
 }
 .openapi-design-response-status.error .field-control {
   color: var(--destructive);
@@ -2145,7 +2131,7 @@ textarea.field-control.openapi-design-textarea {
   font-size: 11px;
 }
 .script-result-list .passed {
-  color: var(--success, #16803c);
+  color: var(--success);
 }
 .script-result-list .failed {
   color: var(--destructive);
@@ -2398,12 +2384,12 @@ textarea.field-control.openapi-design-textarea {
 .response-search-match {
   border-radius: 2px;
   color: inherit;
-  background: color-mix(in srgb, #facc15 38%, transparent);
+  background: color-mix(in srgb, var(--warning) 38%, transparent);
 }
 .response-search-match.active {
-  outline: 1px solid #ca8a04;
-  color: #241800;
-  background: #facc15;
+  outline: 1px solid color-mix(in srgb, var(--warning) 70%, transparent);
+  color: var(--background);
+  background: var(--warning);
 }
 .curl-import-preview {
   display: grid;
@@ -2605,7 +2591,7 @@ textarea.field-control.openapi-design-textarea {
   content: none;
 }
 .openapi-response-status-code.is-success {
-  color: #059669;
+  color: var(--success);
 }
 .openapi-response-status-code {
   font-family: var(--font-mono);
@@ -2620,10 +2606,10 @@ textarea.field-control.openapi-design-textarea {
   white-space: nowrap;
 }
 .openapi-response-status-code.is-warning {
-  color: #d97706;
+  color: var(--warning);
 }
 .openapi-response-status-code.is-error {
-  color: #e11d48;
+  color: var(--destructive);
 }
 .openapi-response-panel-body {
   display: grid;
@@ -2721,16 +2707,16 @@ textarea.field-control.openapi-design-textarea {
   gap: 7px;
 }
 .oauth-token-status {
-  color: var(--success, #15803d);
+  color: var(--success);
   font-size: 11px;
   font-weight: 600;
 }
 .oauth-token-status.expired,
 .oauth-flow-error {
-  color: var(--destructive, #be123c);
+  color: var(--destructive);
 }
 .oauth-flow-success {
-  color: var(--success, #15803d);
+  color: var(--success);
 }
 .debug-field-group {
   margin-top: 18px;
@@ -2870,7 +2856,7 @@ textarea.field-control.openapi-design-textarea {
   width: 13px;
   height: 13px;
   vertical-align: middle;
-  accent-color: #6ec98b;
+  accent-color: var(--success);
 }
 .debug-parameter-table .field-control {
   width: 100%;
@@ -2908,14 +2894,14 @@ textarea.field-control.openapi-design-textarea {
   color: var(--primary);
 }
 .debug-parameter-type[data-type="string"] {
-  color: #2f9e77;
+  color: var(--method-get);
 }
 .debug-parameter-type[data-type="integer"],
 .debug-parameter-type[data-type="number"] {
-  color: #4b82ca;
+  color: var(--method-put);
 }
 .debug-parameter-type[data-type="boolean"] {
-  color: #ad79c4;
+  color: var(--method-trace);
 }
 .debug-parameter-table tr:last-child td {
   border-bottom: 0;
@@ -3053,7 +3039,7 @@ textarea.field-control.openapi-design-textarea {
 }
 .form-field-required {
   flex: 0 0 auto;
-  color: #e11d48;
+  color: var(--destructive);
   font-size: 10px;
 }
 .form-file-control {
@@ -3312,14 +3298,14 @@ textarea.field-control.openapi-design-textarea {
   font-size: 11px;
 }
 .contract-result.success {
-  border-color: color-mix(in srgb, #16a34a 40%, var(--border));
-  color: #15803d;
-  background: color-mix(in srgb, #16a34a 7%, transparent);
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 7%, transparent);
 }
 .contract-result.failure {
-  border-color: color-mix(in srgb, #dc2626 40%, var(--border));
-  color: #b91c1c;
-  background: color-mix(in srgb, #dc2626 7%, transparent);
+  border-color: color-mix(in srgb, var(--destructive) 40%, var(--border));
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 7%, transparent);
 }
 .contract-result ul {
   margin: 5px 0 0 16px;
@@ -3436,13 +3422,13 @@ completed GET,
   white-space: nowrap;
 }
 .response-validation-result.success {
-  color: #138454;
-  background: color-mix(in srgb, #16a366 10%, var(--background));
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
 }
 .response-validation-result.failure {
-  border-color: color-mix(in srgb, #d44c4c 20%, var(--border));
-  color: #c63c43;
-  background: color-mix(in srgb, #d44c4c 8%, var(--background));
+  border-color: color-mix(in srgb, var(--destructive) 20%, var(--border));
+  color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 8%, var(--background));
 }
 .response-panel-layout.has-validation {
   flex: 1;
@@ -3571,8 +3557,8 @@ completed GET,
 .response-status-badge {
   padding: 1px 5px;
   border-radius: 5px;
-  color: #159b63;
-  background: color-mix(in srgb, #18b872 10%, var(--background));
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--background));
 }
 .response-status-badge.failure {
   color: var(--destructive);
@@ -3665,7 +3651,7 @@ completed GET,
   inset-block: 3px;
   min-width: 1px;
   max-width: 100%;
-  background: #19b678;
+  background: var(--success);
 }
 .response-metric-note,
 .response-browser-note {
@@ -3708,10 +3694,10 @@ completed GET,
   padding-inline-start: 22px;
 }
 .response-size-group svg {
-  color: #249af2;
+  color: var(--info);
 }
 .response-size-group + .response-size-group svg {
-  color: #ee902c;
+  color: var(--warning);
 }
 .response-validation-sidebar {
   min-width: 0;
@@ -3809,19 +3795,21 @@ completed GET,
 }
 .executed-request-target .request-method-badge {
   flex: none;
-  color: #16b679;
+  color: var(--method-get);
   font-family: var(--font-sans);
   font-weight: 600;
 }
 .executed-request-target [data-method="post"] {
-  color: #dd9c18;
+  color: var(--method-post);
 }
-.executed-request-target [data-method="put"],
+.executed-request-target [data-method="put"] {
+  color: var(--method-put);
+}
 .executed-request-target [data-method="patch"] {
-  color: #4088df;
+  color: var(--method-patch);
 }
 .executed-request-target [data-method="delete"] {
-  color: #e3546a;
+  color: var(--method-delete);
 }
 .executed-request-target > span,
 .response-request-media {
@@ -3881,8 +3869,8 @@ textarea.field-control {
   resize: vertical;
 }
 .schema-flag {
-  color: #a16207;
-  background: #fef3c7;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
   font-family: var(--font-sans);
 }
 .schema-variant {
@@ -4101,6 +4089,38 @@ textarea.field-control {
 }
 .spec-row small {
   color: var(--muted-foreground);
+}
+/* Specification origin indicators: repository-sync row badge and hosted pill. */
+.spec-row .spec-origin-badge {
+  display: inline-flex;
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.spec-row .spec-origin-badge svg {
+  color: var(--primary);
+}
+.spec-origin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 .service-facts {
   max-width: 520px;
@@ -4638,23 +4658,46 @@ textarea.field-control {
   font-size: 11px;
 }
 .response-code-key {
-  color: var(--response-code-property, #a31515);
+  color: var(--syntax-property);
 }
 .response-code-string {
-  color: var(--response-code-string, #0451a5);
+  color: var(--syntax-string);
 }
 .response-code-literal {
-  color: var(--response-code-number, #098658);
+  color: var(--syntax-number);
 }
 .response-code-keyword {
-  color: var(--response-code-keyword, #0000ff);
+  color: var(--syntax-keyword);
 }
-.dark .response-code-viewer,
-[data-appearance="dark"] .response-code-viewer {
-  --response-code-property: #9cdcfe;
-  --response-code-string: #ce9178;
-  --response-code-number: #b5cea8;
-  --response-code-keyword: #569cd6;
+/* DBML editor syntax palette, sharing the single syntax token set. */
+.dbml-code-keyword {
+  color: var(--syntax-keyword);
+  font-weight: 500;
+}
+.dbml-code-annotation {
+  color: var(--syntax-property);
+}
+.dbml-code-type {
+  color: var(--syntax-type);
+}
+.dbml-code-string {
+  color: var(--syntax-string);
+}
+.dbml-code-number {
+  color: var(--syntax-number);
+}
+.dbml-code-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+.dbml-code-bracket {
+  color: var(--muted-foreground);
+}
+.dbml-code-operator {
+  color: var(--syntax-keyword);
+}
+.dbml-code-quoted {
+  color: var(--syntax-type);
 }
 /* Fixed table tracks keep populated inputs and action controls inside the pane. */
 .debug-parameter-table {
@@ -4710,7 +4753,7 @@ textarea.field-control {
 }
 .bulk-mode-switch button[aria-pressed="true"] {
   background: var(--background);
-  box-shadow: 0 1px 3px #0001;
+  box-shadow: var(--shadow);
 }
 .bulk-format-hint {
   font-size: 13px;

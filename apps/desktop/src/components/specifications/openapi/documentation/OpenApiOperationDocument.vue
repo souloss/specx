@@ -332,8 +332,8 @@ const selectedExampleTab = computed(() => responseExampleTabs.value.find((tab) =
 .openapi-parameter-document-name {
   border-radius: 4px;
   padding: 2px 6px;
-  color: #3297ff;
-  background: color-mix(in srgb, #3297ff 5%, transparent);
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 5%, transparent);
   font-size: 12px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -481,7 +481,7 @@ const selectedExampleTab = computed(() => responseExampleTabs.value.find((tab) =
 .openapi-operation-document .schema-field-main > .schema-required {
   order: 2;
   margin-inline-start: auto;
-  color: #ef8b25;
+  color: var(--warning);
 }
 .openapi-operation-document .schema-fields-body {
   border: 0;

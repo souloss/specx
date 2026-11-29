@@ -23,6 +23,20 @@ Markdown 作为内置贡献实现预览。它接收已授权的规范内容和�
 
 贡献按 `contribution_id`、规范类型、协议版本和授权状态发现。没有匹配实现时返回明确的 `capability_unavailable`，不伪造空结果。Provider 停用或失败不应删除服务、规范和已有内容；面板显示错误并保留回退阅读路径。
 
+## 前端 Provider 协议（已实现）
+
+`apps/desktop` 已按此模型落地规范类型注册表：`lib/specifications/definition.ts` 定义
+`SpecificationTypeDefinition` 协议，`registry.ts` 提供 `registerSpecificationProvider`
+注册与 `specificationType(kind)` 查询，未知 kind 抛出 `capability_unavailable` 而非静默回退。
+
+协议能力位包括：创建向导 steps 与字段、文件导入扩展名与 `inspect`、内容能力
+（`editor`/`preview` 组件、`validate`、`resolveTitle`、`detectFormat`）、完整页面视图
+`view.component`、服务级 `providerPanel`、规范工具栏动作 `toolbarActions`、修订对比
+`diff` 与侧边栏 `buildNavigation`。共享 UI（编辑器、创建向导、服务面板、历史视图）
+可通过声明加载组件。DBML 工作台、仓库预检和结构差异使用服务端解析模型。OpenAPI 的
+provider 状态（设置/环境/文档设计保存）位于独立 Pinia store
+`stores/specifications/openapi.ts`，workspace store 保持 provider 无关。
+
 ## 后续扩展
 
 未来可以增加 OpenAPI、AsyncAPI 或服务专属面板，也可以接入代码仓库采集、搜索和分析控制器。但每种扩展都要独立声明数据所有者、权限、支持范围、故障边界、幂等语义和迁移方式。扩展名称不能成为主导航条件，Core 不能为某个 Provider 写专属分支。

@@ -14,14 +14,14 @@ export type OpenApiMediaExample = { name: string; label: string; description: st
 
 export function openApiMethodClass(method: string): string {
   const classes: Record<string, string> = {
-    GET: "bg-emerald-600 text-white",
-    POST: "bg-blue-600 text-white",
-    PUT: "bg-amber-500 text-black",
-    PATCH: "bg-orange-600 text-white",
-    DELETE: "bg-rose-600 text-white",
-    OPTIONS: "bg-slate-600 text-white",
-    HEAD: "bg-cyan-700 text-white",
-    TRACE: "bg-violet-700 text-white",
+    GET: "bg-method-get text-white",
+    POST: "bg-method-post text-white",
+    PUT: "bg-method-put text-black",
+    PATCH: "bg-method-patch text-white",
+    DELETE: "bg-method-delete text-white",
+    OPTIONS: "bg-method-options text-white",
+    HEAD: "bg-method-head text-white",
+    TRACE: "bg-method-trace text-white",
   };
   return classes[method.toUpperCase()] ?? "bg-muted text-foreground";
 }

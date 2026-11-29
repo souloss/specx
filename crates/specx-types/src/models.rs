@@ -204,7 +204,7 @@ pub struct SpecificationCodeBinding {
     pub workspace_id: Id,
     pub specification_id: Id,
     pub service_repository_id: Id,
-    /// POSIX path to the Markdown document relative to the repository root.
+    /// POSIX path to the specification document relative to the repository root.
     pub path: String,
     pub ref_kind: SpecificationRefKind,
     pub ref_name: String,
@@ -324,4 +324,5 @@ pub struct Specification {
 pub enum SpecificationKind {
     Markdown,
     OpenApi,
+    Dbml,
 }

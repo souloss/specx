@@ -8,9 +8,11 @@ import { translate as t } from "@/i18n";
 import { useEnvironmentContextStore } from "@/stores/environmentContextStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useOpenApiStore } from "@/stores/specifications/openapi";
 const context = useEnvironmentContextStore();
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
+const openapi = useOpenApiStore();
 const tab = computed(() => workspace.activeTab);
 const activeFormat = computed(() => {
   if (settings.showSettingsPage) return null;
@@ -19,13 +21,13 @@ const activeFormat = computed(() => {
   return null;
 });
 const serviceId = computed(() => (activeFormat.value === "openapi" ? (tab.value?.serviceId ?? null) : null));
-const provider = computed(() => (serviceId.value ? workspace.openApiProviderFor(serviceId.value) : null));
+const provider = computed(() => (serviceId.value ? openapi.openApiProviderFor(serviceId.value) : null));
 watch(
   serviceId,
   (id) => {
     context.settingsOpen = false;
     context.activateSource(id ? `openapi:${id}` : null);
-    if (id && !workspace.openApiProviderFor(id)) void workspace.loadOpenApiProvider(id).catch(() => {});
+    if (id && !openapi.openApiProviderFor(id)) void openapi.loadOpenApiProvider(id).catch(() => {});
   },
   { immediate: true },
 );

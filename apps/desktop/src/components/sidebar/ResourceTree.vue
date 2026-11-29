@@ -48,7 +48,7 @@ const rows = computed(() => {
   return result;
 });
 function reportError(error: unknown) {
-  toast(error instanceof Error ? error.message : t("tree.operationFailed"), 5000);
+  toast(error instanceof Error ? error.message : t("tree.operationFailed"), { variant: "error", duration: 5000 });
 }
 function selectNode(node: ResourceTreeNode) {
   navigation.select(node);

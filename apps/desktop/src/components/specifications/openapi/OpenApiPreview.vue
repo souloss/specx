@@ -50,6 +50,7 @@ import { validateOpenApiSchemaInWorker } from "@/lib/specifications/openapi/cont
 import type { OpenApiSchemaValidationResult } from "@/lib/specifications/openapi/contract/openapiSchemaValidation";
 import { getOperationParameters, readOpenApiPathParameter, readOpenApiQueryParameter, serializeOpenApiParameter } from "@/lib/specifications/openapi/contract/openapiParameters";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useOpenApiStore } from "@/stores/specifications/openapi";
 import { useEnvironmentContextStore } from "@/stores/environmentContextStore";
 import { prefixOpenApiRequestPath } from "@/lib/specifications/openapi/environments/openapiEnvironments";
 import { publicEnvironmentVariables, readPublicEnvironments } from "@/lib/specifications/openapi/environments/openapiPublicEnvironments";
@@ -109,6 +110,7 @@ const props = withDefaults(
 );
 const t = translate;
 const workspace = props.serviceId ? useWorkspaceStore() : null;
+const openapi = getActivePinia() && props.serviceId ? useOpenApiStore() : null;
 const environmentContext = getActivePinia() ? useEnvironmentContextStore() : null;
 const requestAgent = getActivePinia() ? useRequestAgentStore() : null;
 const localEnvironmentValues = getActivePinia() ? useEnvironmentLocalValues() : null;
@@ -1985,8 +1987,8 @@ async function runRequest() {
   try {
     let variables: Record<string, string> = { ...requestExecutionVariables.value };
     let runtimeBaseServer = resolvedServerUrl.value;
-    if (environment && props.serviceId && workspace) {
-      const runtime = await workspace.resolveOpenApiEnvironment(props.serviceId, environment.id);
+    if (environment && props.serviceId && openapi) {
+      const runtime = await openapi.resolveOpenApiEnvironment(props.serviceId, environment.id);
       if (!runtime) throw new Error(t("specification.openapiRequestFailed"));
       const runtimeServer = runtime.servers?.find((server) => server.id === environmentServerId);
       if (environmentServerId && !runtimeServer) throw new Error(t("environmentContext.serverMissing"));
@@ -2699,7 +2701,7 @@ function toggleWorkbenchDrawer(target: "history" | "curl") {
         @apply="stageResponseExample"
       />
     </template>
-    <div v-else class="border-l-2 border-amber-500 py-2 pl-4 text-sm text-muted-foreground" role="status">{{ t("specification.openapiOperationRemoved") }}</div>
+    <div v-else class="border-l-2 border-warning py-2 pl-4 text-sm text-muted-foreground" role="status">{{ t("specification.openapiOperationRemoved") }}</div>
   </article>
 
   <article v-else-if="document" class="min-w-0" :aria-label="t('specification.openapiPreview')">

@@ -41,7 +41,7 @@ defineProps<{ logs: string[]; error?: string; tests?: OpenApiScriptTest[] }>();
   margin-top: 0.5rem;
 }
 .response-script-test.passed {
-  color: var(--color-green-600, #16a34a);
+  color: var(--success);
 }
 .response-script-test.failed {
   color: var(--destructive);

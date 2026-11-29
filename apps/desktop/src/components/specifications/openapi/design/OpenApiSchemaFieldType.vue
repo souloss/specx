@@ -134,7 +134,7 @@ function selectModel(value: string) {
   display: none;
 }
 .schema-field-select.app-select[data-schema-type="string"] {
-  color: var(--success, #15803d);
+  color: var(--success);
 }
 .schema-field-select.app-select[data-schema-type="number"],
 .schema-field-select.app-select[data-schema-type="integer"] {

@@ -436,7 +436,7 @@ onBeforeUnmount(() => {
       v-if="show"
       ref="menuRef"
       data-specx-context-menu
-      :style="{ position: 'fixed', left: x + 'px', top: y + 'px', zIndex: 9999, maxHeight: 'calc(100vh - 16px)' }"
+      :style="{ position: 'fixed', left: x + 'px', top: y + 'px', zIndex: 'var(--specx-floating-layer-z-index)', maxHeight: 'calc(100vh - 16px)' }"
       class="pointer-events-auto bg-popover text-popover-foreground min-w-40 w-max max-w-[calc(100vw-16px)] rounded-md p-1 overflow-y-auto overscroll-contain ring-1 ring-foreground/10 shadow-lg"
     >
       <template v-for="(item, index) in activeItems" :key="item.sidebarActionId ?? index">
@@ -478,7 +478,7 @@ onBeforeUnmount(() => {
       v-if="show && activeSubIndex !== null && activeItems[activeSubIndex]?.children?.length"
       ref="subRef"
       data-specx-context-menu
-      :style="{ position: 'fixed', left: subX + 'px', top: subY + 'px', zIndex: 10000, maxHeight: 'min(420px, calc(100vh - 16px))' }"
+      :style="{ position: 'fixed', left: subX + 'px', top: subY + 'px', zIndex: 'calc(var(--specx-floating-layer-z-index) + 1)', maxHeight: 'min(420px, calc(100vh - 16px))' }"
       class="pointer-events-auto bg-popover text-popover-foreground min-w-56 w-max max-w-[calc(100vw-16px)] rounded-md p-1 overflow-y-auto ring-1 ring-foreground/10 shadow-lg"
       @mouseenter="onSubMouseEnter"
       @mouseleave="onSubMouseLeave"

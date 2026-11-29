@@ -1,5 +1,3 @@
-import { getOpenApiModels, type OpenApiModelChange } from "@/lib/specifications/openapi/contract/openapiModels";
-import { getOpenApiOperations, parseOpenApiContent } from "@/lib/specifications/openapi/contract/openapi";
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { createId, loadPanelSession } from "../lib/core";
@@ -7,11 +5,9 @@ import { specxApi, toService } from "../lib/backend/client";
 import { ApiError } from "../lib/backend/types";
 import type { WorkspaceResponse } from "../types/api";
 import type { Catalog, CodeSource, PanelTab, Service, ServiceCodeBinding, ServiceRepository, Specification, SpecificationRevision } from "../types/domain";
-import type { CodeSourceResponse, IntegrationResponse, SecretResponse, ServiceCodeBindingResponse, SpecificationRefKind, SpecificationSyncResponse } from "../types/api";
+import type { CodeSourceResponse, IntegrationResponse, SecretResponse, ServiceCodeBindingResponse, SpecificationRefKind, SpecificationRemoteStatusResponse, SpecificationSyncResponse } from "../types/api";
 import { translate } from "@/i18n";
 import { specificationType } from "@/lib/specifications/registry";
-import type { OpenApiOperationChange } from "@/lib/specifications/openapi/design/openapiOperationEditing";
-import { createOpenApiProviderState } from "./specifications/openapiProvider";
 
 export const useWorkspaceStore = defineStore("workspace", () => {
   const authenticated = ref<boolean | null>(null);
@@ -43,10 +39,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const codeBindings = ref<Record<string, ServiceCodeBinding[]>>({});
   const serviceRepositories = ref<Record<string, ServiceRepository | null>>({});
   const specificationCodeBindings = ref<Record<string, import("../types/api").SpecificationCodeBindingResponse | null>>({});
+  /** Repository origins for every specification of a service, keyed by service id. */
+  const specificationOrigins = ref<Record<string, import("../types/api").SpecificationCodeBindingResponse[]>>({});
   const specificationSyncs = ref<Record<string, SpecificationSyncResponse>>({});
+  const specificationRemoteStatuses = ref<Record<string, SpecificationRemoteStatusResponse>>({});
   const secrets = ref<SecretResponse[]>([]);
   const integrations = ref<IntegrationResponse[]>([]);
-  const { reset: resetOpenApiProviders, ...openApiProviderState } = createOpenApiProviderState(() => catalog.value?.workspace.id);
   const defaultTags = [
     { id: "tag-language-typescript", name: "TypeScript", color: "#3178c6" },
     { id: "tag-language-javascript", name: "JavaScript", color: "#d6b800" },
@@ -158,10 +156,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       codeBindings.value = {};
       serviceRepositories.value = {};
       specificationCodeBindings.value = {};
+      specificationOrigins.value = {};
       specificationSyncs.value = {};
+      specificationRemoteStatuses.value = {};
       secrets.value = [];
       integrations.value = [];
-      resetOpenApiProviders();
       restoreDrafts(next);
       void ensureDefaultTags();
       if (sameWorkspace) {
@@ -172,8 +171,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
               ? tab.operationKey || tab.modelRef || tab.modelsDirectory
                 ? tab.title
                 : next.specifications.find((item) => item.id === tab.specificationId)!.title
-              : tab.kind === "provider"
-                ? translate(specificationType(tab.providerKind ?? "markdown").directoryKey)
+              : tab.kind === "provider" && tab.providerKind
+                ? translate(specificationType(tab.providerKind).directoryKey)
                 : next.services.find((item) => item.id === tab.serviceId)!.name,
         }));
         if (!tabs.value.some((tab) => tab.id === activeTabId.value)) activeTabId.value = tabs.value[0]?.id ?? "";
@@ -345,6 +344,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     serviceRepositories.value = { ...serviceRepositories.value, [serviceId]: null };
     const specificationIds = new Set(catalog.value.specifications.filter((specification) => specification.serviceId === serviceId).map((specification) => specification.id));
     specificationCodeBindings.value = Object.fromEntries(Object.entries(specificationCodeBindings.value).filter(([id]) => !specificationIds.has(id)));
+    specificationOrigins.value = Object.fromEntries(Object.entries(specificationOrigins.value).filter(([id]) => id !== serviceId));
     specificationSyncs.value = Object.fromEntries(Object.entries(specificationSyncs.value).filter(([id]) => !specificationIds.has(id)));
   }
 
@@ -353,9 +353,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!workspaceId) return null;
     try {
       const loaded = await specxApi.getSpecificationCodeBinding(workspaceId, specificationId);
+      if (catalog.value?.workspace.id !== workspaceId) return null;
       specificationCodeBindings.value = { ...specificationCodeBindings.value, [specificationId]: loaded };
       return loaded;
     } catch (cause) {
+      if (catalog.value?.workspace.id !== workspaceId) return null;
       if (cause instanceof ApiError && cause.status === 404) {
         specificationCodeBindings.value = { ...specificationCodeBindings.value, [specificationId]: null };
         return null;
@@ -369,9 +371,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!workspaceId) return null;
     try {
       const loaded = await specxApi.getSpecificationSyncStatus(workspaceId, specificationId);
+      if (catalog.value?.workspace.id !== workspaceId) return null;
       specificationSyncs.value = { ...specificationSyncs.value, [specificationId]: loaded };
+      if (loaded.specification.kind === "dbml" && catalog.value) {
+        catalog.value.specifications = catalog.value.specifications.map((item) => (item.id === specificationId && item.etag !== loaded.specification.etag && loaded.specification.version >= item.version ? { ...item, ...loaded.specification } : item));
+      }
       return loaded;
     } catch (cause) {
+      if (catalog.value?.workspace.id !== workspaceId) return null;
       if (cause instanceof ApiError && cause.status === 404) {
         clearSpecificationSync(specificationId);
         return null;
@@ -384,23 +391,79 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return specificationCodeBindings.value[specificationId] ?? null;
   }
 
+  /** Loads the repository origin list for one service; badges render from this snapshot. */
+  async function loadSpecificationOrigins(serviceId: string) {
+    const workspaceId = catalog.value?.workspace.id;
+    if (!workspaceId) return;
+    try {
+      const page = await specxApi.listSpecificationCodeBindings(workspaceId, serviceId);
+      if (catalog.value?.workspace.id === workspaceId) specificationOrigins.value = { ...specificationOrigins.value, [serviceId]: page.items };
+    } catch {
+      // Origin badges are decorative; keep the previous snapshot on transient failures.
+    }
+  }
+
+  /** Resolves a specification's repository origin, preferring the fresh per-spec cache. */
+  function specificationOriginFor(specificationId: string) {
+    const cached = specificationCodeBindings.value[specificationId];
+    if (cached !== undefined) return cached;
+    for (const items of Object.values(specificationOrigins.value)) {
+      const found = items.find((item) => item.specificationId === specificationId);
+      if (found) return found;
+    }
+    return null;
+  }
+
   function specificationSyncFor(specificationId: string) {
     return specificationSyncs.value[specificationId] ?? null;
   }
 
   function clearSpecificationSync(specificationId: string) {
-    if (!specificationSyncs.value[specificationId]) return;
+    if (!specificationSyncs.value[specificationId] && !specificationRemoteStatuses.value[specificationId]) return;
     const next = { ...specificationSyncs.value };
     delete next[specificationId];
+    const nextRemote = { ...specificationRemoteStatuses.value };
+    delete nextRemote[specificationId];
     specificationSyncs.value = next;
+    specificationRemoteStatuses.value = nextRemote;
   }
 
-  async function syncSpecification(specificationId: string) {
+  async function syncSpecification(specificationId: string, previewToken?: string) {
     if (!catalog.value) throw new Error(translate("apiError.forbidden"));
-    const result = await specxApi.syncSpecification(catalog.value.workspace.id, specificationId);
+    const workspaceId = catalog.value.workspace.id;
+    const result = await (previewToken ? specxApi.syncSpecification(workspaceId, specificationId, previewToken) : specxApi.syncSpecification(workspaceId, specificationId));
+    if (catalog.value?.workspace.id !== workspaceId) return result;
     catalog.value.specifications = catalog.value.specifications.map((item) => (item.id === specificationId ? { ...item, ...result.specification, kind: item.kind } : item));
     specificationSyncs.value = { ...specificationSyncs.value, [specificationId]: result };
+    void loadSpecificationRemoteStatus(specificationId);
     return result;
+  }
+
+  async function previewSpecificationSync(specificationId: string) {
+    if (!catalog.value) throw new Error(translate("apiError.forbidden"));
+    return specxApi.previewSpecificationSync(catalog.value.workspace.id, specificationId);
+  }
+
+  async function loadSpecificationRemoteStatus(specificationId: string) {
+    const workspaceId = catalog.value?.workspace.id;
+    if (!workspaceId) return;
+    try {
+      const status = await specxApi.getSpecificationRemoteStatus(workspaceId, specificationId);
+      if (catalog.value?.workspace.id === workspaceId) specificationRemoteStatuses.value = { ...specificationRemoteStatuses.value, [specificationId]: status };
+    } catch {
+      // Remote probing is best-effort; the panel keeps the last known state.
+    }
+  }
+
+  function specificationRemoteStatusFor(specificationId: string) {
+    return specificationRemoteStatuses.value[specificationId] ?? null;
+  }
+
+  function clearSpecificationRemoteStatus(specificationId: string) {
+    if (!specificationRemoteStatuses.value[specificationId]) return;
+    const next = { ...specificationRemoteStatuses.value };
+    delete next[specificationId];
+    specificationRemoteStatuses.value = next;
   }
 
   async function discoverRepositoryFiles(repositoryId: string, refKind: SpecificationRefKind, refName: string) {
@@ -444,12 +507,24 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return integration;
   }
 
-  async function setSpecificationCodeBinding(specificationId: string, refKind: SpecificationRefKind, refName: string, path: string) {
+  async function setSpecificationCodeBinding(specificationId: string, refKind: SpecificationRefKind, refName: string, path: string, expectedCommit?: string) {
     if (!catalog.value) throw new Error(translate("apiError.forbidden"));
+    const workspaceId = catalog.value.workspace.id;
     const current = specificationCodeBindingFor(specificationId);
-    const saved = await specxApi.setSpecificationCodeBinding(catalog.value.workspace.id, specificationId, refKind, refName, path, current?.etag);
+    const specification = catalog.value.specifications.find((item) => item.id === specificationId);
+    const options = expectedCommit && specification ? { expectedCommit, specificationEtag: specification.etag } : undefined;
+    const saved = await specxApi.setSpecificationCodeBinding(workspaceId, specificationId, refKind, refName, path, current?.etag, options);
+    if (catalog.value?.workspace.id !== workspaceId) return saved;
     specificationCodeBindings.value = { ...specificationCodeBindings.value, [specificationId]: saved };
     clearSpecificationSync(specificationId);
+    if (options) {
+      const status = await loadSpecificationSyncStatus(specificationId).catch(() => null);
+      if (status && catalog.value?.workspace.id === workspaceId) {
+        catalog.value.specifications = catalog.value.specifications.map((item) => (item.id === specificationId ? { ...item, ...status.specification } : item));
+      }
+    }
+    const serviceId = catalog.value.specifications.find((specification) => specification.id === specificationId)?.serviceId;
+    if (serviceId) void loadSpecificationOrigins(serviceId);
     return saved;
   }
 
@@ -457,9 +532,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!catalog.value) return;
     const current = specificationCodeBindingFor(specificationId);
     if (!current) return;
-    await specxApi.deleteSpecificationCodeBinding(catalog.value.workspace.id, specificationId, current.etag);
+    const workspaceId = catalog.value.workspace.id;
+    const dbml = catalog.value.specifications.find((item) => item.id === specificationId)?.kind === "dbml";
+    await specxApi.deleteSpecificationCodeBinding(workspaceId, specificationId, current.etag);
+    if (catalog.value?.workspace.id !== workspaceId) return;
     specificationCodeBindings.value = { ...specificationCodeBindings.value, [specificationId]: null };
+    if (dbml) await refresh();
     clearSpecificationSync(specificationId);
+    const serviceId = catalog.value.specifications.find((specification) => specification.id === specificationId)?.serviceId;
+    if (serviceId) void loadSpecificationOrigins(serviceId);
   }
 
   function specificationDraft(specificationId: string) {
@@ -543,78 +624,22 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
   }
 
+  function rebaseSpecificationDraft(specificationId: string) {
+    const draft = drafts.value[specificationId];
+    if (!draft?.remote || draft.status !== "conflict") return;
+    drafts.value = {
+      ...drafts.value,
+      [specificationId]: { ...draft, baseEtag: draft.remote.etag, baseVersion: draft.remote.version, status: "dirty", remote: undefined },
+    };
+    draftRevision.value++;
+    persistDrafts();
+  }
+
   function discardSpecificationDraft(specificationId: string) {
     delete drafts.value[specificationId];
     drafts.value = { ...drafts.value };
     draftRevision.value++;
     persistDrafts();
-  }
-
-  async function saveOpenApiDocument(specificationId: string, content: string, change?: OpenApiOperationChange | OpenApiModelChange) {
-    const currentCatalog = catalog.value;
-    const specification = currentCatalog?.specifications.find((item) => item.id === specificationId);
-    if (!currentCatalog || !specification || specification.kind !== "openapi") return false;
-    const originTabId = activeTabId.value;
-    // Operation and model design have independent drafts. Do not replace a source editor's
-    // draft or borrow its potentially stale base ETag for a different operation.
-    try {
-      const saved = await specxApi.updateSpecification(currentCatalog.workspace.id, specificationId, { title: specification.title, content }, specification.etag);
-      if (catalog.value?.workspace.id === currentCatalog.workspace.id) {
-        catalog.value.specifications = catalog.value.specifications.map((item) => (item.id === specificationId && item.version <= saved.version ? { ...item, ...saved, kind: item.kind } : item));
-        const current = catalog.value.specifications.find((item) => item.id === specificationId);
-        if (change && !("kind" in change) && current && getOpenApiOperations(current.content).some((entry) => entry.identityKey === change.key)) {
-          const previousTabs = tabs.value.filter((tab) => tab.specificationId === specificationId && tab.operationKey === change.previousKey && change.previousKey);
-          const nextId = `specification-${specificationId}-${encodeURIComponent(change.key)}`;
-          if (previousTabs.length) {
-            const previousIds = new Set(previousTabs.map((tab) => tab.id));
-            tabs.value = tabs.value.filter((tab) => tab.id !== nextId || previousIds.has(tab.id)).map((tab) => (previousIds.has(tab.id) ? { ...tab, id: nextId, operationKey: change.key, title: change.title } : tab));
-            if (previousIds.has(activeTabId.value)) activeTabId.value = nextId;
-            if (pendingCloseTabId.value && previousIds.has(pendingCloseTabId.value)) pendingCloseTabId.value = nextId;
-          } else if (activeTabId.value === originTabId) openSpecification(specificationId, change.key, change.title);
-        }
-        if (change && "kind" in change && current) {
-          const previousId = change.previousReference ? `specification-${specificationId}-model-${encodeURIComponent(change.previousReference)}` : undefined;
-          const previous = tabs.value.find((tab) => tab.id === previousId);
-          if (previous && change.reference) {
-            const nextId = `specification-${specificationId}-model-${encodeURIComponent(change.reference)}`;
-            tabs.value = tabs.value.filter((tab) => tab.id !== nextId || tab.id === previousId).map((tab) => (tab.id === previousId ? { ...tab, id: nextId, modelRef: change.reference, title: change.title ?? tab.title } : tab));
-            if (activeTabId.value === previousId) activeTabId.value = nextId;
-            if (pendingCloseTabId.value === previousId) pendingCloseTabId.value = nextId;
-          } else if (previous && !change.reference) {
-            closeTab(previous.id, true);
-            if (originTabId === previous.id) openOpenApiModel(specificationId);
-          } else if (change.reference && activeTabId.value === originTabId) openOpenApiModel(specificationId, change.reference);
-        }
-      }
-      return true;
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 412) {
-        if (catalog.value?.workspace.id === currentCatalog.workspace.id) {
-          try {
-            await refresh();
-          } catch {
-            // Keep the operation's local draft available even if refresh fails.
-          }
-        }
-        throw new Error(translate("specification.openapiDesignConcurrentChange"));
-      }
-      throw cause;
-    }
-  }
-
-  function saveOpenApiOperation(specificationId: string, content: string, change?: OpenApiOperationChange) {
-    return saveOpenApiDocument(specificationId, content, change);
-  }
-
-  function openOpenApiModel(specificationId: string, modelRef?: string) {
-    const specification = catalog.value?.specifications.find((item) => item.id === specificationId && item.kind === "openapi");
-    if (!specification) return;
-    const model = modelRef ? getOpenApiModels(parseOpenApiContent(specification.content)).find((item) => item.reference === modelRef) : undefined;
-    if (modelRef && !model) return;
-    const id = `specification-${specificationId}-model-${modelRef ? encodeURIComponent(modelRef) : "directory"}`;
-    if (!tabs.value.some((tab) => tab.id === id)) tabs.value.push({ id, kind: "specification", serviceId: specification.serviceId, specificationId, modelRef, modelsDirectory: !modelRef, title: model?.name ?? translate("specification.openapiModels.directory") });
-    activeServiceId.value = specification.serviceId;
-    activeTabId.value = id;
   }
 
   async function loadSpecificationRevisions(specificationId: string) {
@@ -699,7 +724,6 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!tabs.value.some((tab) => tab.id === id)) tabs.value.push({ id, kind: "provider", serviceId, providerKind, title });
     activeServiceId.value = serviceId;
     activeTabId.value = id;
-    if (providerKind === "openapi") void openApiProviderState.loadOpenApiProvider(serviceId);
   }
 
   function closeTab(id: string, force = false) {
@@ -760,6 +784,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     serviceRepositories,
     loadServiceRepository,
     serviceRepositoryFor,
+    loadSpecificationOrigins,
+    specificationOriginFor,
+    specificationOrigins,
     linkServiceRepository,
     unlinkServiceRepository,
     specificationCodeBindings,
@@ -768,12 +795,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     specificationCodeBindingFor,
     specificationSyncs,
     specificationSyncFor,
+    specificationRemoteStatuses,
+    specificationRemoteStatusFor,
+    loadSpecificationRemoteStatus,
+    clearSpecificationRemoteStatus,
+    previewSpecificationSync,
     syncSpecification,
     discoverRepositoryFiles,
     discoverRepositoryRefs,
     secrets,
     integrations,
-    ...openApiProviderState,
     loadRepositoryCredentials,
     saveRepositoryCredential,
     setSpecificationCodeBinding,
@@ -790,10 +821,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     updateSpecificationDraft,
     hasUnsavedSpecification,
     saveSpecification,
-    saveOpenApiOperation,
-    saveOpenApiDocument,
-    openOpenApiModel,
     discardSpecificationDraft,
+    rebaseSpecificationDraft,
     specificationRevisions,
     specificationRevisionsLoading,
     loadSpecificationRevisions,

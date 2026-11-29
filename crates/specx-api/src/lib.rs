@@ -28,12 +28,13 @@ use backup_storage::{BackupObject, BackupStorage};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use specx_controller::{FileContentStore, GitProviderError};
+use specx_controller::{FileContentStore, GitFailureClass, GitProviderError};
 use specx_core::persistence::{
-    AuditEvent, BackupArtifact, ControllerTask, IdempotencyRecord, IntegrationRecord, LATEST_SCHEMA_VERSION,
-    OpenApiEnvironmentRecord, OpenApiProviderSettingsRecord, OpenApiPublication, PersistenceError,
-    RepositorySnapshotFile, RepositorySyncSchedule, SecretRecord, SpecificationRevision, SqliteStore, WebSession,
-    WorkspaceInvitation, WorkspaceMember, WorkspaceMembership,
+    AuditEvent, BackupArtifact, ControllerTask, DbmlBindingTransition, DbmlSyncAttempt, DbmlSyncRecord,
+    IdempotencyRecord, IntegrationRecord, LATEST_SCHEMA_VERSION, OpenApiEnvironmentRecord,
+    OpenApiProviderSettingsRecord, OpenApiPublication, PersistenceError, RepositorySnapshotFile,
+    RepositorySyncSchedule, SecretRecord, SpecificationRevision, SqliteStore, WebSession, WorkspaceInvitation,
+    WorkspaceMember, WorkspaceMembership,
 };
 #[cfg(feature = "postgres")]
 use specx_core::postgres::PostgresStore;
@@ -1117,26 +1118,132 @@ impl StoreBackend {
         audit: Option<&AuditEvent>,
         snapshot: Option<&RepositorySnapshot>,
     ) -> Result<bool, PersistenceError> {
+        self.update_specification_with_dbml_transition(context, expected, updated, audit, snapshot, None)
+    }
+
+    fn update_specification_with_dbml_transition(
+        &self,
+        context: &WorkspaceContext,
+        expected: &Specification,
+        updated: &Specification,
+        audit: Option<&AuditEvent>,
+        snapshot: Option<&RepositorySnapshot>,
+        dbml: Option<&DbmlBindingTransition>,
+    ) -> Result<bool, PersistenceError> {
         match self {
-            Self::Sqlite(store) => store
-                .update_specification_if_current_with_audit_and_snapshot(context, expected, updated, audit, snapshot),
+            Self::Sqlite(store) => {
+                store.update_specification_with_dbml_transition(context, expected, updated, audit, snapshot, dbml)
+            }
             #[cfg(feature = "postgres")]
             Self::Postgres(store) => {
                 let context = context.clone();
                 let expected = expected.clone();
                 let updated = updated.clone();
                 let audit = audit.cloned();
+                let dbml = dbml.cloned();
                 let snapshot = snapshot.cloned();
                 run_postgres_future(store.clone(), move |store| async move {
                     store
-                        .update_specification_if_current_with_audit_and_snapshot(
+                        .update_specification_with_dbml_transition(
                             &context,
                             &expected,
                             &updated,
                             audit.as_ref(),
                             snapshot.as_ref(),
+                            dbml.as_ref(),
                         )
                         .await
+                })
+            }
+        }
+    }
+
+    fn create_dbml_specification(
+        &self,
+        context: &WorkspaceContext,
+        specification: &Specification,
+        audit: &AuditEvent,
+        idempotency: Option<(&str, &str, &str, &str, &str, &str)>,
+        source: Option<&DbmlBindingTransition>,
+    ) -> Result<bool, PersistenceError> {
+        match self {
+            Self::Sqlite(store) => store.create_dbml_specification(context, specification, audit, idempotency, source),
+            #[cfg(feature = "postgres")]
+            Self::Postgres(store) => {
+                let context = context.clone();
+                let specification = specification.clone();
+                let audit = audit.clone();
+                let source = source.cloned();
+                let idempotency = idempotency.map(|(a, b, c, d, e, f)| [a, b, c, d, e, f].map(str::to_owned));
+                run_postgres_future(store.clone(), move |store| async move {
+                    let idempotency = idempotency.as_ref().map(|values| {
+                        let [key, tenant, workspace, fingerprint, resource, id] = values.each_ref().map(String::as_str);
+                        (key, tenant, workspace, fingerprint, resource, id)
+                    });
+                    store
+                        .create_dbml_specification(&context, &specification, &audit, idempotency, source.as_ref())
+                        .await
+                })
+            }
+        }
+    }
+
+    fn delete_dbml_specification_if_current(
+        &self,
+        context: &WorkspaceContext,
+        specification: &Specification,
+        audit: &AuditEvent,
+    ) -> Result<bool, PersistenceError> {
+        match self {
+            Self::Sqlite(store) => store.delete_dbml_specification_if_current(context, specification, audit),
+            #[cfg(feature = "postgres")]
+            Self::Postgres(store) => {
+                let context = context.clone();
+                let specification = specification.clone();
+                let audit = audit.clone();
+                run_postgres_future(store.clone(), move |store| async move {
+                    store.delete_dbml_specification_if_current(&context, &specification, &audit).await
+                })
+            }
+        }
+    }
+
+    fn dbml_sync_attempts(
+        &self,
+        context: &WorkspaceContext,
+        spec_id: &str,
+        binding: &SpecificationCodeBinding,
+        successful_only: bool,
+    ) -> Result<Vec<DbmlSyncRecord>, PersistenceError> {
+        match self {
+            Self::Sqlite(store) => store.dbml_sync_attempts(context, spec_id, binding, successful_only),
+            #[cfg(feature = "postgres")]
+            Self::Postgres(store) => {
+                let context = context.clone();
+                let spec_id = spec_id.to_owned();
+                let binding = binding.clone();
+                run_postgres_future(store.clone(), move |store| async move {
+                    store.dbml_sync_attempts(&context, &spec_id, &binding, successful_only).await
+                })
+            }
+        }
+    }
+
+    fn dbml_revision_source(
+        &self,
+        context: &WorkspaceContext,
+        spec_id: &str,
+        revision: i64,
+    ) -> Result<Vec<DbmlSyncRecord>, PersistenceError> {
+        match self {
+            Self::Sqlite(store) => store.dbml_revision_source(context, spec_id, revision),
+            #[cfg(feature = "postgres")]
+            Self::Postgres(store) => {
+                let context = context.clone();
+                let spec_id = spec_id.to_owned();
+
+                run_postgres_future(store.clone(), move |store| async move {
+                    store.dbml_revision_source(&context, &spec_id, revision).await
                 })
             }
         }
@@ -2242,6 +2349,11 @@ pub enum ApiError {
     PreconditionRequired,
     PreconditionFailed,
     RepositorySyncFailed,
+    DbmlSourceChanged,
+    DbmlFileMissing,
+    RepositoryAuthFailed,
+    RepositoryRefNotFound,
+    RepositoryUnreachable,
     Core(CoreError),
     Persistence(PersistenceError),
 }
@@ -2259,14 +2371,19 @@ impl From<PersistenceError> for ApiError {
 
 impl From<GitProviderError> for ApiError {
     fn from(error: GitProviderError) -> Self {
-        tracing::warn!(code = error.code(), error = %error, "repository synchronization failed");
-        Self::RepositorySyncFailed
+        tracing::warn!(code = error.code(), "repository synchronization failed");
+        match error.failure_class() {
+            GitFailureClass::Authentication => Self::RepositoryAuthFailed,
+            GitFailureClass::RefNotFound => Self::RepositoryRefNotFound,
+            GitFailureClass::Unreachable => Self::RepositoryUnreachable,
+            GitFailureClass::Other => Self::RepositorySyncFailed,
+        }
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        let kind = match self {
+impl ApiError {
+    fn kind(&self) -> ErrorKind {
+        match self {
             Self::Unauthorized => ErrorKind::Unauthorized,
             Self::Forbidden => ErrorKind::Forbidden,
             Self::NotFound => ErrorKind::NotFound,
@@ -2281,18 +2398,31 @@ impl IntoResponse for ApiError {
             Self::PreconditionRequired => ErrorKind::PreconditionRequired,
             Self::PreconditionFailed => ErrorKind::PreconditionFailed,
             Self::RepositorySyncFailed => ErrorKind::RepositorySyncFailed,
-            Self::Core(error) => ErrorKind::from(error),
+            Self::RepositoryAuthFailed => ErrorKind::RepositoryAuthFailed,
+            Self::RepositoryRefNotFound => ErrorKind::RepositoryRefNotFound,
+            Self::RepositoryUnreachable => ErrorKind::RepositoryUnreachable,
+            Self::DbmlSourceChanged => ErrorKind::DbmlSourceChanged,
+            Self::DbmlFileMissing => ErrorKind::DbmlFileMissing,
+            Self::Core(error) => ErrorKind::from(error.clone()),
             Self::Persistence(error) => {
                 tracing::error!(error = ?error, "storage operation failed");
                 ErrorKind::Internal
             }
-        };
-        kind.into_response()
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        self.kind().into_response()
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dbml_tests;
 
 #[cfg(test)]
 mod publication_tests;

@@ -255,6 +255,31 @@ pub fn run() {
             }
             let migration = Arc::new(MigrationGate::new(initial_api.is_ok()));
             app.manage(DesktopState { api: Arc::new(Mutex::new(initial_api.ok())), migration, database, backup_dir });
+            // Desktop parity with the Web host: run the repository poller and
+            // controller loop so scheduled synchronizations fire without the
+            // user keeping a manual sync window open.
+            let worker_state: tauri::State<DesktopState> = app.state();
+            let worker_api = worker_state.api.clone();
+            let worker_interval = env::var("SPECX_CONTROLLER_INTERVAL_SECONDS")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(5)
+                .max(1);
+            tauri::async_runtime::spawn(async move {
+                let interval = std::time::Duration::from_secs(worker_interval);
+                loop {
+                    let api = worker_api.lock().await.clone();
+                    if let Some(api) = api {
+                        if let Err(error) = api.run_repository_poller_once(100).await {
+                            eprintln!("specX repository poller iteration failed: {error}");
+                        }
+                        if let Err(error) = api.run_controller_once(16).await {
+                            eprintln!("specX controller worker iteration failed: {error}");
+                        }
+                    }
+                    tokio::time::sleep(interval).await;
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -208,7 +208,6 @@ function applyCustomUiColors() {
   const clear = () => {
     for (const def of APP_CUSTOM_UI_COLOR_DEFS) {
       doc.style.removeProperty(def.varName);
-      if (def.rgbVarName) doc.style.removeProperty(def.rgbVarName);
     }
     for (const name of APP_CUSTOM_UI_DERIVED_VAR_NAMES) doc.style.removeProperty(name);
   };
@@ -217,9 +216,8 @@ function applyCustomUiColors() {
     return;
   }
   for (const def of APP_CUSTOM_UI_COLOR_DEFS) {
-    const { color, rgbTriplet } = appCustomUiColorValue(activeCustomUiColors.value[def.key]);
+    const { color } = appCustomUiColorValue(activeCustomUiColors.value[def.key]);
     doc.style.setProperty(def.varName, color);
-    if (def.rgbVarName) doc.style.setProperty(def.rgbVarName, rgbTriplet);
   }
   const derived = deriveCustomUiColors(activeCustomUiColors.value);
   for (const name of APP_CUSTOM_UI_DERIVED_VAR_NAMES) doc.style.setProperty(name, derived[name]);

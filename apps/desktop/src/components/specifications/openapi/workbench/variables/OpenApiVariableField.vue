@@ -141,7 +141,7 @@ defineExpose({ focus });
   color: var(--foreground);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 6px 24px #0002;
+  box-shadow: var(--shadow-elevated);
   padding: 4px;
 }
 .dynamic-variable-completion button {

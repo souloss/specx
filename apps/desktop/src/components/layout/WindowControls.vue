@@ -62,7 +62,7 @@ const t = translate;
   background: color-mix(in srgb, var(--foreground) 18%, transparent);
 }
 .window-control-close:hover {
-  background: #dc2626;
+  background: var(--destructive);
   color: white;
 }
 </style>

@@ -32,14 +32,14 @@ const themeIcon = computed(() => (themeMode.value === "system" ? SunMoon : isDar
 function cycleTheme() {
   const next = isDark.value ? "light" : "dark";
   setThemeMode(next);
-  toast(`${t("toolbar.switchTheme")}: ${t(`theme.${next}`)}`, 1600);
+  toast(`${t("toolbar.switchTheme")}: ${t(`theme.${next}`)}`, { variant: "info", duration: 1600 });
 }
 async function switchWorkspace(value: string) {
   if (navigation.busy || navigation.naming) return;
   try {
     await workspace.load(value);
   } catch (error) {
-    toast(error instanceof Error ? error.message : t("theme.switchFailed"), 5000);
+    toast(error instanceof Error ? error.message : t("theme.switchFailed"), { variant: "error", duration: 5000 });
   }
 }
 function onToolbarPointerDown(event: PointerEvent) {
