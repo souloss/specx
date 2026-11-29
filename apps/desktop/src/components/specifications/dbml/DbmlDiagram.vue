@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { translate as t } from "@/i18n";
 import { dbmlObjectKey, dbmlObjectName } from "@/lib/specifications/dbml/model";
@@ -9,10 +9,25 @@ const props = defineProps<{ model: DbmlModel; selection: string }>();
 const emit = defineEmits<{ select: [key: string] }>();
 const canvas = ref<HTMLCanvasElement>();
 const surface = ref<HTMLElement>();
-const index = computed(() => new Map(props.model.tables.map((table, position) => [dbmlObjectKey(table), position])));
-const cards = computed(() => props.model.tables.slice(0, visibleCount.value));
+const relatedOnly = ref(false);
+const selectedTable = computed(() => props.model.tables.find((table) => dbmlObjectKey(table) === props.selection));
+function endpointKey(endpoint: DbmlEndpoint) {
+  return dbmlObjectKey({ schema: endpoint.schema, name: endpoint.table });
+}
+const tables = computed(() => {
+  if (!relatedOnly.value || !selectedTable.value) return props.model.tables;
+  const keys = new Set([props.selection]);
+  for (const relation of props.model.relations) {
+    const from = endpointKey(relation.from);
+    const to = endpointKey(relation.to);
+    if (from === props.selection) keys.add(to);
+    if (to === props.selection) keys.add(from);
+  }
+  return [selectedTable.value, ...props.model.tables.filter((table) => table !== selectedTable.value && keys.has(dbmlObjectKey(table)))];
+});
 const visibleCount = ref(60);
-let observer: ResizeObserver | undefined;
+const cards = computed(() => tables.value.slice(0, visibleCount.value));
+const index = computed(() => new Map(cards.value.map((table, position) => [dbmlObjectKey(table), position])));
 
 function draw() {
   const element = surface.value;
@@ -31,7 +46,7 @@ function draw() {
     height: card.offsetHeight,
   }));
   function locate(endpoint: DbmlEndpoint) {
-    const key = dbmlObjectKey({ name: endpoint.table, schema: endpoint.schema });
+    const key = endpointKey(endpoint);
     const position = index.value.get(key);
     if (position === undefined) return;
     const rect = rects[position];
@@ -69,18 +84,25 @@ function draw() {
   }
 }
 
-watch([() => props.model, () => props.selection, canvas, visibleCount], draw, { flush: "post" });
-onMounted(() => {
-  if (!surface.value) return;
-  observer = new ResizeObserver(draw);
-  observer.observe(surface.value);
-  draw();
-});
-onBeforeUnmount(() => observer?.disconnect());
+watch([cards, () => props.model, () => props.selection, canvas], draw, { flush: "post" });
+watch(
+  surface,
+  (element, _, onCleanup) => {
+    if (!element) return;
+    const observer = new ResizeObserver(draw);
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>
   <section class="min-w-0 rounded-lg border border-border bg-muted/15" :aria-label="t('dbml.diagram')">
+    <div v-if="model.tables.length" class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
+      <label class="inline-flex items-center gap-2"><input type="checkbox" :checked="relatedOnly && Boolean(selectedTable)" :disabled="!selectedTable" class="accent-primary" @change="relatedOnly = !relatedOnly" />{{ t("dbml.relatedOnly") }}</label>
+      <span class="tabular-nums text-muted-foreground" role="status">{{ t("dbml.visibleTables", { count: cards.length, total: model.tables.length }) }}</span>
+    </div>
     <p v-if="!model.tables.length" class="p-4 text-sm text-muted-foreground">{{ t("dbml.noObjects") }}</p>
     <div v-else class="dbml-graph" tabindex="0" :aria-label="t('dbml.diagram')">
       <div ref="surface" class="dbml-surface">
@@ -104,7 +126,7 @@ onBeforeUnmount(() => observer?.disconnect());
         </button>
       </div>
     </div>
-    <Button v-if="model.tables.length > visibleCount" size="sm" variant="ghost" class="m-2" @click="visibleCount += 60">{{ t("dbml.loadMore") }}</Button>
+    <Button v-if="tables.length > visibleCount" size="sm" variant="ghost" class="m-2" @click="visibleCount += 60">{{ t("dbml.loadMore") }}</Button>
   </section>
 </template>
 

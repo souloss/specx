@@ -57,6 +57,27 @@ describe("published operation navigation", () => {
     wrapper.unmount();
   });
 
+  it("combines method and text filters while keeping the current page and model catalogue available", async () => {
+    const wrapper = setup(true);
+    await wrapper.get("select").setValue("post");
+    expect(wrapper.findAll("aside li a")).toHaveLength(1);
+    await wrapper.get("aside li a").trigger("click");
+    await wrapper.get('input[type="search"]').setValue("listPets");
+    expect(wrapper.findAll("aside li a")).toHaveLength(0);
+    expect(wrapper.get("[data-operation]").text()).toBe("POST:/pets");
+    await wrapper.get("select").setValue("");
+    expect(wrapper.get("aside li a").text()).toContain("List pets");
+    await wrapper.get('input[type="search"]').setValue("");
+    await wrapper.get("select").setValue("post");
+    await wrapper
+      .findAll("button")
+      .find((item) => item.text() === "数据模型")!
+      .trigger("click");
+    expect(wrapper.find("aside select").exists()).toBe(false);
+    expect(wrapper.get('aside a[href*="model"]').text()).toContain("Pet");
+    wrapper.unmount();
+  });
+
   it("opens a tag landing page and keeps field search across catalogues", async () => {
     const wrapper = setup(true);
     await wrapper.get("summary a").trigger("click");

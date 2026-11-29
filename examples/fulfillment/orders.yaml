@@ -1,0 +1,138 @@
+openapi: 3.0.3
+info:
+  title: 订单履约 API
+  version: 1.2.0
+  description: 按订单号查询交易与包裹，支持幂等创建、取消和交接追踪。金额均以分计。
+tags:
+  - { name: 订单, description: 查询和维护交易生命周期 }
+  - { name: 仓配, description: 追踪一次结算拆出的多个包裹 }
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: 按状态查询订单
+      tags: [订单]
+      parameters:
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/OrderState' }, example: reserved }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: 当前页与下一页游标
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+                  nextCursor: { type: string, nullable: true }
+              example: { items: [{ id: ORD-1042, customerId: CUS-308, state: reserved, currency: CNY, totalMinor: 32700 }], nextCursor: null }
+    post:
+      operationId: createOrder
+      summary: 创建订单
+      tags: [订单]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string }, example: checkout-1042 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Checkout' }
+            example: { customerId: CUS-308, lines: [{ sku: PACK-18, quantity: 2 }, { sku: BOTTLE-6, quantity: 1 }] }
+      responses:
+        '201':
+          description: 已接受结算
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: ORD-1042, customerId: CUS-308, state: pending, currency: CNY, totalMinor: 32700 }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /orders/{orderId}:
+    parameters:
+      - { $ref: '#/components/parameters/OrderId' }
+    get:
+      operationId: getOrder
+      summary: 读取订单详情
+      tags: [订单]
+      responses:
+        '200':
+          description: 订单快照
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: ORD-1042, customerId: CUS-308, state: reserved, currency: CNY, totalMinor: 32700 }
+        '404': { description: 订单不存在 }
+    patch:
+      operationId: cancelOrder
+      summary: 取消待履约订单
+      tags: [订单]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [state, reason], properties: { state: { type: string, enum: [cancelled] }, reason: { type: string } } }
+            example: { state: cancelled, reason: 客户改期 }
+      responses:
+        '200':
+          description: 取消后的状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example: { id: ORD-1042, customerId: CUS-308, state: cancelled, currency: CNY, totalMinor: 32700 }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /orders/{orderId}/shipments:
+    parameters:
+      - { $ref: '#/components/parameters/OrderId' }
+    get:
+      operationId: listShipments
+      summary: 查看拆单包裹
+      tags: [仓配]
+      responses:
+        '200':
+          description: 包裹与仓库交接状态
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Shipment' } }
+              example: [{ id: SHP-621, depot: HZ-01, state: collected }, { id: SHP-622, depot: SZ-02, state: waiting }]
+components:
+  parameters:
+    OrderId: { name: orderId, in: path, required: true, schema: { type: string }, example: ORD-1042 }
+  schemas:
+    OrderState: { type: string, enum: [pending, reserved, shipped, cancelled] }
+    Order:
+      type: object
+      required: [id, customerId, state, currency, totalMinor]
+      properties:
+        id: { type: string, example: ORD-1042 }
+        customerId: { type: string, example: CUS-308 }
+        state: { $ref: '#/components/schemas/OrderState' }
+        currency: { type: string, example: CNY }
+        totalMinor: { type: integer, minimum: 0, description: 金额，以分计 }
+    OrderLine:
+      type: object
+      required: [sku, quantity]
+      properties:
+        sku: { type: string, example: PACK-18 }
+        quantity: { type: integer, minimum: 1, example: 2 }
+    Checkout:
+      type: object
+      required: [customerId, lines]
+      properties:
+        customerId: { type: string }
+        lines: { type: array, minItems: 1, items: { $ref: '#/components/schemas/OrderLine' } }
+    Shipment:
+      type: object
+      required: [id, depot, state]
+      properties:
+        id: { type: string }
+        depot: { type: string }
+        state: { type: string, enum: [waiting, collected, delivered] }
+    Problem:
+      type: object
+      properties: { code: { type: string }, message: { type: string } }
+  responses:
+    Conflict:
+      description: 请求键或履约状态冲突
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { code: state_conflict, message: 包裹已交接 }

@@ -1,6 +1,6 @@
 import { Braces } from "@lucide/vue";
+import { defineAsyncComponent } from "vue";
 import OpenApiCodeEditor from "@/components/specifications/openapi/shared/OpenApiCodeEditor.vue";
-import OpenApiPreview from "@/components/specifications/openapi/OpenApiPreview.vue";
 import OpenApiSpecificationView from "@/components/specifications/openapi/OpenApiSpecificationView.vue";
 import OpenApiSpecificationToolbar from "@/components/specifications/openapi/OpenApiSpecificationToolbar.vue";
 import OpenApiProviderPanel from "@/components/specifications/openapi/OpenApiProviderPanel.vue";
@@ -80,7 +80,7 @@ export const openApiSpecification: SpecificationTypeDefinition = {
   }),
   content: {
     editor: { component: OpenApiCodeEditor },
-    preview: { component: OpenApiPreview },
+    preview: { component: defineAsyncComponent(() => import("@/components/specifications/openapi/OpenApiPreview.vue")) },
     validate: (content) => Boolean(parseOpenApiContent(content)),
     resolveTitle: (content) => openApiTitle(parseOpenApiContent(content)),
     detectFormat: (content) => (content.trimStart().startsWith("{") ? "json" : "yaml"),

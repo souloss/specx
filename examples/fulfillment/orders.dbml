@@ -1,0 +1,88 @@
+Project fulfillment {
+  database_type: 'PostgreSQL'
+}
+
+Enum sales.order_state {
+  pending
+  reserved
+  shipped
+  cancelled
+}
+
+Enum warehouse.stock_action {
+  reserve
+  release
+  dispatch
+}
+
+Table sales.orders {
+  id varchar [pk]
+  customer_id varchar [not null]
+  state sales.order_state [not null]
+  currency char(3) [not null]
+  total_minor bigint [not null]
+  created_at timestamp [not null]
+  request_key varchar [unique, not null]
+  indexes {
+    (customer_id, created_at)
+  }
+}
+
+Table sales.customers {
+  id varchar [pk]
+  display_name varchar
+  market varchar [not null]
+}
+
+Table sales.order_lines {
+  id bigint [pk]
+  order_id varchar [not null]
+  sku varchar [not null]
+  quantity integer [not null]
+  unit_price_minor bigint [not null]
+  indexes {
+    (order_id, sku) [unique]
+  }
+}
+
+Table warehouse.products {
+  sku varchar [pk]
+  name varchar
+  weight_grams integer
+}
+
+Table warehouse.depots {
+  code varchar [pk]
+  city varchar [not null]
+  timezone varchar [not null]
+}
+
+Table warehouse.allocations {
+  id varchar [pk]
+  order_line_id bigint [not null]
+  depot_code varchar [not null]
+  quantity integer [not null]
+  expires_at timestamp
+}
+
+Table warehouse.stock_events {
+  id varchar [pk]
+  allocation_id varchar [not null]
+  action warehouse.stock_action [not null]
+  occurred_at timestamp [not null]
+}
+
+Table carrier.shipments {
+  id varchar [pk]
+  order_id varchar [not null]
+  tracking_code varchar [unique]
+  dispatched_at timestamp
+}
+
+Ref: sales.orders.customer_id > sales.customers.id
+Ref: sales.order_lines.order_id > sales.orders.id
+Ref: sales.order_lines.sku > warehouse.products.sku
+Ref: warehouse.allocations.order_line_id > sales.order_lines.id
+Ref: warehouse.allocations.depot_code > warehouse.depots.code
+Ref: warehouse.stock_events.allocation_id > warehouse.allocations.id
+Ref: carrier.shipments.order_id > sales.orders.id

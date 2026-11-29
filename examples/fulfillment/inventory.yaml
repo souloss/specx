@@ -1,0 +1,49 @@
+openapi: 3.0.3
+info: { title: 可售库存 API, version: 1.0.0, description: 查询分仓余额并登记有效预留。 }
+paths:
+  /stock/{sku}:
+    get:
+      summary: 查询商品分仓余额
+      operationId: getStock
+      tags: [库存]
+      parameters:
+        - { name: sku, in: path, required: true, example: PACK-18, schema: { type: string } }
+      responses:
+        '200':
+          description: 仓库余额
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Balance' }
+              example: { warehouse: HZ-01, onHand: 48, reserved: 12, available: 36 }
+  /allocations:
+    post:
+      summary: 预留订单行库存
+      operationId: reserveStock
+      tags: [预留]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId, sku, quantity]
+              properties: { orderId: { type: string }, sku: { type: string }, quantity: { type: integer, minimum: 1 } }
+            example: { orderId: ORD-1042, sku: PACK-18, quantity: 2 }
+      responses:
+        '201':
+          description: 已登记预留
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, expiresInMinutes: { type: integer } } }
+              example: { id: RSV-822, expiresInMinutes: 20 }
+        '409': { description: 可售库存不足 }
+components:
+  schemas:
+    Balance:
+      type: object
+      required: [warehouse, onHand, reserved, available]
+      properties:
+        warehouse: { type: string }
+        onHand: { type: integer, minimum: 0 }
+        reserved: { type: integer, minimum: 0 }
+        available: { type: integer, minimum: 0 }

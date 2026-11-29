@@ -13,6 +13,7 @@ import { translate as t } from "@/i18n";
 const props = withDefaults(defineProps<{ allowExport?: boolean; content: string; title: string; version: number; linked?: boolean; allowTryIt?: boolean }>(), { linked: false, allowTryIt: false, allowExport: true });
 const selected = defineModel<string>("operation", { default: "" });
 const filter = ref("");
+const methodFilter = ref("");
 const searchInput = ref<HTMLInputElement>();
 async function focusSearch() {
   catalogueOpen.value = true;
@@ -26,9 +27,13 @@ const document = computed(() => parseOpenApiContent(props.content));
 const description = computed(() => (isRecord(document.value?.info) && typeof document.value.info.description === "string" ? document.value.info.description : ""));
 const infoVersion = computed(() => (isRecord(document.value?.info) && typeof document.value.info.version === "string" ? document.value.info.version : ""));
 const operations = computed(() => getOpenApiOperations(props.content));
+const methods = computed(() => [...new Set(operations.value.map((entry) => entry.method))].sort());
+watch(methods, (available) => {
+  if (!available.some((method) => method === methodFilter.value)) methodFilter.value = "";
+});
 const models = computed(() => getOpenApiModels(document.value));
 const searchIndex = computed(() => buildOpenApiSearchIndex(document.value, operations.value, models.value));
-const matchingOperations = computed(() => operations.value.filter((entry) => matchesOpenApiSearch(searchIndex.value.operations.get(entry.identityKey) ?? "", filter.value)));
+const matchingOperations = computed(() => operations.value.filter((entry) => (!methodFilter.value || entry.method === methodFilter.value) && matchesOpenApiSearch(searchIndex.value.operations.get(entry.identityKey) ?? "", filter.value)));
 const activeTag = computed(() => {
   if (!selected.value.startsWith("tag:")) return undefined;
   const tag = selected.value.slice(4);
@@ -69,7 +74,7 @@ const groups = computed(() => {
   return [...grouped].sort(([a], [b]) => a.localeCompare(b));
 });
 const filteredModels = computed(() => models.value.filter((model) => matchesOpenApiSearch(searchIndex.value.models.get(model.reference) ?? "", filter.value)));
-const overviewGroups = computed<Array<[string, typeof operations.value]>>(() => (activeTag.value === undefined ? groups.value : [[activeTag.value, operations.value.filter((entry) => entry.tags.includes(activeTag.value!))]]));
+const overviewGroups = computed<Array<[string, typeof operations.value]>>(() => (activeTag.value === undefined ? groups.value : [[activeTag.value, matchingOperations.value.filter((entry) => entry.tags.includes(activeTag.value!))]]));
 
 async function choose(key: string) {
   selected.value = key;
@@ -109,7 +114,7 @@ function chooseModel(reference: string) {
             :aria-pressed="catalogue === 'operations'"
             @click="chooseCatalogue('operations')"
           >
-            {{ t("openapiPublication.operations") }}<span v-if="filter" class="ml-1 text-muted-foreground">{{ matchingOperations.length }}</span>
+            {{ t("openapiPublication.operations") }}<span v-if="filter || methodFilter" class="ml-1 text-muted-foreground">{{ matchingOperations.length }}</span>
           </button>
           <button type="button" class="rounded px-2 py-1.5 text-xs font-medium transition-colors" :class="catalogue === 'models' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'" :aria-pressed="catalogue === 'models'" @click="chooseCatalogue('models')">
             {{ t("openapiPublication.models") }}<span v-if="filter" class="ml-1 text-muted-foreground">{{ filteredModels.length }}</span>
@@ -119,7 +124,11 @@ function chooseModel(reference: string) {
           <Search class="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
           <input ref="searchInput" v-model="filter" type="search" name="openapi-publication-search" autocomplete="off" :spellcheck="false" class="field-control w-full pl-8!" :placeholder="t('openapiPublication.search')" :aria-label="t('openapiPublication.search')" />
         </label>
-        <p v-if="filter" role="status" class="px-2 pt-2 text-[11px] leading-5 text-muted-foreground">{{ t("openapiPublication.searchResults", { operations: matchingOperations.length, models: filteredModels.length }) }}</p>
+        <select v-if="catalogue === 'operations' && methods.length > 1" v-model="methodFilter" :aria-label="t('openapiPublication.methodFilter')" class="field-control mt-2 w-full">
+          <option value="">{{ t("openapiPublication.allMethods") }}</option>
+          <option v-for="method in methods" :key="method" :value="method">{{ method.toUpperCase() }}</option>
+        </select>
+        <p v-if="filter || (catalogue === 'operations' && methodFilter)" role="status" class="px-2 pt-2 text-[11px] leading-5 text-muted-foreground">{{ t("openapiPublication.searchResults", { operations: matchingOperations.length, models: filteredModels.length }) }}</p>
         <div v-if="catalogue === 'operations'" class="mt-2 max-h-[min(68vh,48rem)] space-y-2 overflow-y-auto overscroll-contain py-1">
           <p v-if="!groups.length" class="px-2 py-2 text-xs text-muted-foreground">{{ t("openapiPublication.noOperations") }}</p>
           <details v-for="[tag, entries] in groups" :key="tag" open class="min-w-0">
